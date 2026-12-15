@@ -24,6 +24,7 @@ from apuracao_cbs.config.configuracao import (
 )
 from apuracao_cbs.rfb.cliente import ClienteReceita
 from apuracao_cbs.web.consultas import registrar_consultas
+from apuracao_cbs.web.darf import registrar_darf
 from apuracao_cbs.rfb.erros import (
     CredenciaisAusentes,
     CredenciaisRecusadas,
@@ -145,6 +146,10 @@ def criar_app(
         return JSONResponse({"ok": False, "mensagem": mensagem})
 
     registrar_consultas(
+        app, pasta_dados, cofre, cliente_para, exigir_origem_e_token,
+        relogio or (lambda: datetime.now(timezone.utc)),
+    )
+    registrar_darf(
         app, pasta_dados, cofre, cliente_para, exigir_origem_e_token,
         relogio or (lambda: datetime.now(timezone.utc)),
     )

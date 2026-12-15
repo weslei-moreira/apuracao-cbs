@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Apuração CBS — DARF {{ tipo }}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; color: #1b1b1b; }
+  dl { display: grid; grid-template-columns: 12rem 1fr; gap: .4rem 1rem; }
+  dt { font-weight: 600; }
+  dd { margin: 0; word-break: break-all; }
+  code { font-family: ui-monospace, monospace; background: #f3f3f3; padding: .1rem .3rem; }
+  .aviso { background: #fff7e0; border: 1px solid #e0c36a; padding: .75rem; margin-top: 1rem; }
+  .erro { background: #fde8e8; border: 1px solid #d98080; padding: .75rem; margin-top: 1rem; }
+  .ok { background: #e6f4ea; border: 1px solid #7fb98f; padding: .75rem; margin-top: 1rem; }
+  button { padding: .2rem .6rem; cursor: pointer; }
+</style>
+</head>
+<body>
+<h1>Apuração CBS</h1>
+<nav><a href="/">Configuração</a> · <a href="/consultas">Consultas</a> · <a href="/darf">DARF</a></nav>
+<h2>DARF {{ tipo }}</h2>
+<div class="aviso">Este programa só gera o DARF. O pagamento é feito por você.</div>
+
+<dl>
+  <dt>Tíquete</dt><dd>{{ s.tiquete }}</dd>
+  <dt>Pedido em</dt><dd>{{ aberta_em }}</dd>
+  <dt>Situação</dt><dd>{{ s.situacao }}</dd>
+  {% if pedido.pa %}<dt>Período de apuração</dt><dd>{{ pedido.pa }}</dd>{% endif %}
+  {% if pedido.opcao %}<dt>Opção</dt><dd>{{ "Pagamento total" if pedido.opcao == "PAGAMENTO_TOTAL" else "Pagamento parcial" }}</dd>{% endif %}
+  {% if pedido.valor %}<dt>Valor parcial</dt><dd>R$ {{ pedido.valor }}</dd>{% endif %}
+  {% if pedido.chaves %}<dt>Documentos</dt><dd>{{ pedido.chaves | length }} chave(s)<br>{% for c in pedido.chaves %}<code>{{ c }}</code><br>{% endfor %}</dd>{% endif %}
+</dl>
+
+{% if s.avisos and not r %}<div class="aviso">{{ s.avisos }}</div>{% endif %}
+{% if erro_situacao %}<div class="erro" role="alert">{{ erro_situacao }}{% if s.mensagem_erro %} <small>({{ s.mensagem_erro }})</small>{% endif %}</div>{% endif %}
+
+{% if r %}
+  {% if r.sucesso %}
+    <h3>DARF gerado</h3>
+    <dl>
+      <dt>Vencimento</dt><dd>{{ r.vencimento | data_br }}</dd>
+      <dt>Principal</dt><dd>R$ {{ r.principal | brl }}</dd>
+      {% if r.multa is not none %}<dt>Multa</dt><dd>R$ {{ r.multa | brl }}</dd>{% endif %}
+      {% if r.juros is not none %}<dt>Juros</dt><dd>R$ {{ r.juros | brl }}</dd>{% endif %}
+      <dt>Total</dt><dd><strong>R$ {{ r.total | brl }}</strong></dd>
+      <dt>Chave PIX</dt><dd><code id="pix">{{ r.chave_pix or "" }}</code> <button type="button" onclick="copiar('pix')">Copiar</button></dd>
+      <dt>Código de barras</dt><dd><code id="barras">{{ r.codigo_barras or "" }}</code> <button type="button" onclick="copiar('barras')">Copiar</button></dd>
+      <dt>PDF</dt><dd>{% if link_pdf %}<a href="{{ link_pdf }}" target="_blank" rel="noopener noreferrer">Abrir o PDF do DARF</a>{% else %}indisponível{% endif %}</dd>
+    </dl>
+    {% if s.avisos %}<div class="aviso">O retorno da Receita difere do formato documentado: {{ s.avisos }}</div>{% endif %}
+  {% else %}
+    <div class="erro" role="alert">
+      <strong>A Receita não gerou o DARF.</strong>
+      {% if erro_retorno %}<br>{{ erro_retorno }}{% endif %}
+      {% if r.mensagem %}<br><small>{{ r.mensagem }}</small>{% endif %}
+      {% if r.dados_invalidos %}<ul>{% for d in r.dados_invalidos %}<li>{{ d }}</li>{% endfor %}</ul>{% endif %}
+    </div>
+  {% endif %}
+{% elif s.situacao in ("PENDENTE", "EM_PROCESSAMENTO") %}
+  <div class="aviso">Aguardando a Receita. Volte à lista e use “Atualizar agora”.</div>
+{% endif %}
+
+<script>
+function copiar(id) { navigator.clipboard.writeText(document.getElementById(id).textContent); }
+</script>
+</body>
+</html>

@@ -30,6 +30,8 @@ ROTULOS = {
     "creditos": "Créditos",
     "pagamentos": "Pagamentos",
     "recolhimentos": "Recolhimentos",
+    "pcont": "DARF PCONT",
+    "rad": "DARF RAD",
 }
 
 _jinja = Environment(
