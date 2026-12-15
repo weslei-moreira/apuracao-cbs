@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Apuração CBS — Configuração</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; color: #1b1b1b; }
+  label { display: block; margin-top: 1rem; font-weight: 600; }
+  input, select { width: 100%; padding: .5rem; font-size: 1rem; box-sizing: border-box; }
+  button { margin-top: 1.25rem; padding: .6rem 1.2rem; font-size: 1rem; cursor: pointer; }
+  .aviso { background: #fff7e0; border: 1px solid #e0c36a; padding: .75rem; margin-top: 1rem; }
+  .erro { background: #fde8e8; border: 1px solid #d98080; padding: .75rem; margin-top: 1rem; }
+  .ok { background: #e6f4ea; border: 1px solid #7fb98f; padding: .75rem; margin-top: 1rem; }
+  small { color: #555; }
+</style>
+</head>
+<body>
+<h1>Apuração CBS</h1>
+<h2>Conexão com a Receita Federal</h2>
+
+{% if erro %}<div class="erro" role="alert">{{ erro }}</div>{% endif %}
+{% if sucesso %}<div class="ok" role="status">{{ sucesso }}</div>{% endif %}
+
+<form method="post" action="/configuracao">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="ambiente">Ambiente</label>
+  <select id="ambiente" name="ambiente">
+    <option value="prr-apuracao-cbs" {% if ambiente == "prr-apuracao-cbs" %}selected{% endif %}>Produção restrita (testes)</option>
+    <option value="apuracao-cbs" {% if ambiente == "apuracao-cbs" %}selected{% endif %}>Produção</option>
+  </select>
+
+  <label for="cnpj_base">CNPJ base (8 dígitos)</label>
+  <input id="cnpj_base" name="cnpj_base" inputmode="numeric" maxlength="8" value="{{ cnpj_base }}" required>
+
+  <label for="client_id">ID da credencial (client_id)</label>
+  <input id="client_id" name="client_id" autocomplete="off" value="{{ client_id }}" required>
+
+  <label for="client_secret">Secret da credencial (client_secret)</label>
+  <input id="client_secret" name="client_secret" type="password" autocomplete="off"
+         placeholder="{% if credencial_salva %}•••••• (deixe em branco para manter){% endif %}">
+  <small>{% if credencial_salva %}Credencial salva no Cofre do Windows.{% else %}Nenhuma credencial salva.{% endif %}
+  O Secret nunca é exibido de volta.</small>
+
+  <button type="submit">Salvar</button>
+</form>
+
+<div class="aviso">A credencial é gerada em “Gerar Credencial de Acesso para API”, no Portal Serviços da Receita Federal
+ou em consumo.tributos.gov.br. Limites da Receita: 2 tokens por hora e 4 consultas por dia, por API.</div>
+
+<button type="button" id="testar">Testar conexão</button>
+<p id="resultado" role="status"></p>
+
+<script>
+document.getElementById("testar").addEventListener("click", async () => {
+  const alvo = document.getElementById("resultado");
+  alvo.textContent = "Testando…";
+  try {
+    const r = await fetch("/testar-conexao", { method: "POST", headers: { "X-CSRF-Token": "{{ csrf_token }}" } });
+    const dados = await r.json();
+    alvo.textContent = dados.ok
+      ? "Conexão confirmada: a Receita emitiu o token. Secret aceito " + (dados.modo === "basic" ? "no cabeçalho Basic." : "no corpo do formulário.")
+      : dados.mensagem;
+  } catch (e) {
+    alvo.textContent = "Não foi possível testar a conexão.";
+  }
+});
+</script>
+</body>
+</html>

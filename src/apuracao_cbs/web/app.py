@@ -1,0 +1,140 @@
+"""Aplicação web local: configuração e teste de conexão."""
+
+from __future__ import annotations
+
+import hmac
+import secrets
+from collections.abc import Callable
+from pathlib import Path
+from urllib.parse import urlparse
+
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from pydantic import ValidationError
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from apuracao_cbs.config.cofre import Cofre, Credenciais
+from apuracao_cbs.config.configuracao import (
+    Ambiente,
+    Configuracao,
+    carregar_configuracao,
+    salvar_configuracao,
+)
+from apuracao_cbs.rfb.cliente import ClienteReceita
+from apuracao_cbs.rfb.erros import (
+    CotaExcedida,
+    CredenciaisAusentes,
+    CredenciaisRecusadas,
+    ErroApuracao,
+)
+
+FabricaCliente = Callable[[Configuracao, Credenciais], ClienteReceita]
+
+_ambiente_jinja = Environment(
+    loader=FileSystemLoader(Path(__file__).parent / "templates"),
+    autoescape=select_autoescape(["html"]),
+)
+
+
+def criar_app(pasta_dados: Path, cofre: Cofre, fabrica_cliente: FabricaCliente) -> FastAPI:
+    app = FastAPI(title="Apuração CBS", docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    app.state.csrf_token = secrets.token_urlsafe(32)
+    clientes: dict[tuple, ClienteReceita] = {}
+
+    def cliente_para(config: Configuracao, cred: Credenciais) -> ClienteReceita:
+        # Um cliente (e seu cache de token) por combinação de ambiente, CNPJ e credencial.
+        chave = (config.ambiente, config.cnpj_base, cred.client_id, cred.client_secret)
+        if chave not in clientes:
+            clientes.clear()
+            clientes[chave] = fabrica_cliente(config, cred)
+        return clientes[chave]
+
+    def exigir_origem_e_token(request: Request, token_do_formulario: str = "") -> None:
+        """Bloqueia POST vindo de outra página (CSRF): origem local e token da sessão."""
+        origem = request.headers.get("origin")
+        if origem and urlparse(origem).hostname not in ("127.0.0.1", "localhost"):
+            raise HTTPException(403, "Origem não permitida.")
+        if request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
+            raise HTTPException(403, "Origem não permitida.")
+        enviado = request.headers.get("x-csrf-token") or token_do_formulario
+        if not hmac.compare_digest(enviado.encode(), app.state.csrf_token.encode()):
+            raise HTTPException(403, "Token de segurança ausente ou inválido. Recarregue a página.")
+
+    def pagina(status: int = 200, erro: str | None = None, sucesso: str | None = None, **dados):
+        config = carregar_configuracao(pasta_dados)
+        salvo = cofre.ler()
+        contexto = {
+            "ambiente": dados.get("ambiente") or (config.ambiente.value if config else Ambiente.PRODUCAO_RESTRITA.value),
+            "cnpj_base": dados.get("cnpj_base") if dados.get("cnpj_base") is not None else (config.cnpj_base if config else ""),
+            "client_id": dados.get("client_id") or (salvo.client_id if salvo else ""),
+            "credencial_salva": salvo is not None,
+            "erro": erro,
+            "sucesso": sucesso,
+            "csrf_token": app.state.csrf_token,
+        }
+        html = _ambiente_jinja.get_template("configuracao.html").render(**contexto)
+        return HTMLResponse(html, status_code=status)
+
+    @app.get("/", response_class=HTMLResponse)
+    def inicio():
+        return pagina()
+
+    @app.post("/configuracao", response_class=HTMLResponse)
+    def configurar(
+        request: Request,
+        ambiente: str = Form(...),
+        cnpj_base: str = Form(...),
+        client_id: str = Form(...),
+        client_secret: str = Form(""),
+        csrf_token: str = Form(""),
+    ):
+        exigir_origem_e_token(request, csrf_token)
+        digitado = {"ambiente": ambiente, "cnpj_base": cnpj_base, "client_id": client_id}
+        try:
+            config = Configuracao(ambiente=ambiente, cnpj_base=cnpj_base.strip())
+        except ValidationError as e:
+            primeiro = e.errors()[0]
+            mensagem = (
+                "O CNPJ base deve ter exatamente 8 dígitos."
+                if primeiro["loc"] == ("cnpj_base",)
+                else "Escolha um ambiente válido."
+            )
+            return pagina(422, erro=mensagem, **digitado)
+        client_id = client_id.strip()
+        salvo = cofre.ler()
+        if client_secret.strip():
+            novas = Credenciais(client_id, client_secret)
+        elif salvo is not None and salvo.client_id == client_id:
+            novas = salvo
+        else:
+            return pagina(422, erro="Informe o Secret da credencial.", **digitado)
+        if not client_id:
+            return pagina(422, erro="Informe o ID da credencial.", **digitado)
+        salvar_configuracao(config, pasta_dados)
+        cofre.gravar(novas)
+        return pagina(sucesso="Configuração salva.")
+
+    @app.post("/testar-conexao")
+    def testar_conexao(request: Request):
+        exigir_origem_e_token(request)
+        config = carregar_configuracao(pasta_dados)
+        credenciais = cofre.ler()
+        if config is None or credenciais is None:
+            return JSONResponse({"ok": False, "mensagem": "Configure o ambiente, o CNPJ base e a credencial antes de testar."})
+        try:
+            modo = cliente_para(config, credenciais).testar_conexao()
+        except CredenciaisAusentes:
+            mensagem = "Informe o ID e o Secret da credencial."
+        except CredenciaisRecusadas:
+            mensagem = "A Receita recusou o ID e o Secret informados. Confira a credencial e o ambiente."
+        except CotaExcedida:
+            mensagem = "Limite da Receita atingido (2 tokens por hora). Aguarde e tente de novo."
+        except ErroApuracao:
+            mensagem = "Não foi possível falar com a Receita agora. Verifique a internet e tente de novo."
+        else:
+            return JSONResponse({"ok": True, "modo": modo})
+        return JSONResponse({"ok": False, "mensagem": mensagem})
+
+    return app
