@@ -11,6 +11,7 @@ from apuracao_cbs.config.configuracao import Configuracao
 from apuracao_cbs.darf.modelos import PedidoPcont, PedidoRad, ResultadoDarf, ler_resultado
 from apuracao_cbs.dados.arquivos import ArmazemArquivos
 from apuracao_cbs.dados.solicitacoes import RepositorioSolicitacoes, Solicitacao, dia_de
+from apuracao_cbs.recebido.ingestao import ArquivoDeOutraRaiz, Recebido, ResultadoIngestao, TABELAS
 from apuracao_cbs.rfb.cliente import ClienteReceita, Situacao
 from apuracao_cbs.rfb.erros import (
     ArquivoIndisponivel,
@@ -51,7 +52,9 @@ class ServicoConsultas:
         repo: RepositorioSolicitacoes,
         armazem: ArmazemArquivos,
         relogio: Callable[[], datetime],
+        recebido: Recebido | None = None,
     ) -> None:
+        self._recebido = recebido
         self._config = config
         self._cliente = cliente
         self._repo = repo
@@ -212,7 +215,43 @@ class ServicoConsultas:
         caminho = self._armazem.gravar_bruto(s.api, s.tiquete, bruto)
         erros = self._validar(s.api, bruto)
         avisos = "\n".join(e[:TAMANHO_AVISO] for e in erros[:MAX_AVISOS]) if erros else None
+        aviso_ingestao = self._ingerir(s.api, bruto)
+        if aviso_ingestao:
+            avisos = f"{avisos}\n{aviso_ingestao}" if avisos else aviso_ingestao
         return self._repo.atualizar(s.id, arquivo=caminho, baixada_em=self._relogio(), avisos=avisos)
+
+    def _ingerir(self, api: str, bruto: bytes) -> str | None:
+        """Alimenta as tabelas normalizadas; falha aqui nunca perde o arquivo baixado."""
+        if self._recebido is None or api not in TABELAS:
+            return None
+        try:
+            conteudo = json.loads(bruto)
+            if not isinstance(conteudo, dict):
+                return None
+            self._recebido.ingerir(api, self._config.cnpj_base, conteudo)
+        except ArquivoDeOutraRaiz:
+            return "O arquivo é de outra raiz de CNPJ e não foi usado na conciliação."
+        except Exception:
+            return "Não foi possível processar o arquivo para a conciliação; use Reprocessar."
+        return None
+
+    def reprocessar(self) -> ResultadoIngestao:
+        """Refaz as tabelas normalizadas a partir dos arquivos guardados, do mais antigo ao mais novo."""
+        if self._recebido is None:
+            return ResultadoIngestao(0, 0, 0)
+        ambiente, cnpj = self._chave
+        lidos = gravados = ignorados = 0
+        for s in reversed(self._repo.listar(ambiente, cnpj, limite=100_000)):
+            if s.api not in TABELAS or s.situacao != "CONCLUIDA" or not s.arquivo:
+                continue
+            try:
+                r = self._recebido.ingerir(s.api, cnpj, self._armazem.ler(s.arquivo))
+            except (ArquivoDeOutraRaiz, ValueError, OSError):
+                continue
+            lidos += r.lidos
+            gravados += r.gravados
+            ignorados += r.ignorados
+        return ResultadoIngestao(lidos, gravados, ignorados)
 
     @staticmethod
     def _validar(api: str, bruto: bytes) -> list[str]:
