@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import closing
 from dataclasses import dataclass
+from itertools import chain
 from datetime import datetime, timezone
 from typing import Any
 
@@ -34,14 +35,12 @@ class Previa:
     validas: int
     erros: list[ErroImportacao]
     competencias_existentes: list[str]
-    fora_da_raiz: int
 
 
 @dataclass(frozen=True)
 class ResultadoImportacao:
     inseridas: int
     substituidas: int
-    fora_da_raiz: int
     importacao_id: int
 
 
@@ -61,20 +60,18 @@ def _dataset(nome: str) -> Dataset:
     return DATASETS[nome]
 
 
-def _fora_da_raiz(linhas: list[dict[str, Any]], raiz: str) -> int:
-    return sum(1 for l in linhas if l.get("cnpj") and not str(l["cnpj"]).startswith(raiz))
-
-
 class ServicoImportacao:
     def __init__(self, banco: Banco) -> None:
         self._banco = banco
 
     # ---- consulta ---------------------------------------------------------------
-    def _validar(self, d: Dataset, cabecalho: list[str], linhas: list[dict[str, str]]):
+    def _validar(self, d: Dataset, cabecalho: list[str], linhas: list[dict[str, str]], raiz: str):
         erros = verificar_cabecalho(d, cabecalho)
         if erros:
             return [], erros
-        return validar(d, linhas)
+        if not linhas:
+            return [], [ErroImportacao(2, None, "O arquivo está sem linhas de dados abaixo do cabeçalho.")]
+        return validar(d, linhas, raiz)
 
     def _competencias_existentes(self, con, d: Dataset, raiz: str, linhas: list[dict[str, Any]]) -> list[str]:
         if not d.tem_competencia or not linhas:
@@ -89,10 +86,10 @@ class ServicoImportacao:
 
     def previa(self, dataset: str, cabecalho: list[str], linhas: list[dict[str, str]], raiz: str) -> Previa:
         d = _dataset(dataset)
-        validas, erros = self._validar(d, cabecalho, linhas)
+        validas, erros = self._validar(d, cabecalho, linhas, raiz)
         with closing(self._banco.conectar()) as con:
             existentes = self._competencias_existentes(con, d, raiz, validas) if not erros else []
-        return Previa(len(validas), erros, existentes, _fora_da_raiz(validas, raiz))
+        return Previa(len(validas), erros, existentes)
 
     def ler(self, dataset: str, raiz: str) -> list[dict[str, Any]]:
         d = _dataset(dataset)
@@ -123,8 +120,23 @@ class ServicoImportacao:
         self, dataset: str, cabecalho: list[str], linhas: list[dict[str, str]],
         arquivo: str, raiz: str, substituir: bool = False,
     ) -> ResultadoImportacao:
-        d = _dataset(dataset)
-        validas, erros = self._validar(d, cabecalho, linhas)
+        return self.importar_lote({dataset: (cabecalho, linhas)}, arquivo, raiz, substituir)
+
+    def importar_lote(
+        self, pacotes: dict[str, tuple[list[str], list[dict[str, str]]]],
+        arquivo: str, raiz: str, substituir: bool = False,
+    ) -> ResultadoImportacao:
+        """Grava todas as tabelas do pacote numa única transação: ou entram todas, ou nenhuma."""
+        preparados: list[tuple[Dataset, list[dict[str, Any]]]] = []
+        erros: list[ErroImportacao] = []
+        for nome, (cabecalho, linhas) in pacotes.items():
+            d = _dataset(nome)
+            validas, e = self._validar(d, cabecalho, linhas, raiz)
+            if e:
+                prefixo = f"[{d.rotulo}] " if len(pacotes) > 1 else ""
+                erros += [ErroImportacao(x.linha, x.coluna, prefixo + x.mensagem) for x in e]
+            else:
+                preparados.append((d, validas))
         if erros:
             raise ImportacaoInvalida(erros)
         con = self._banco.conectar()
@@ -132,17 +144,24 @@ class ServicoImportacao:
         try:
             con.execute("BEGIN IMMEDIATE")
             try:
-                existentes = self._competencias_existentes(con, d, raiz, validas)
+                existentes = sorted(set(chain.from_iterable(
+                    self._competencias_existentes(con, d, raiz, validas) for d, validas in preparados)))
                 if existentes and not substituir:
                     raise ConflitoImportacao(existentes)
-                substituidas = self._apagar(con, d, raiz, validas)
                 agora = datetime.now(timezone.utc).isoformat()
-                importacao_id = con.execute(
-                    "INSERT INTO importacoes (dataset, arquivo, raiz, importada_em, linhas, substituiu)"
-                    " VALUES (?, ?, ?, ?, ?, ?)",
-                    (d.nome, arquivo[:200], raiz, agora, len(validas), 1 if substituidas else 0),
-                ).lastrowid
-                self._inserir(con, d, validas, importacao_id, raiz)
+                inseridas = substituidas = 0
+                primeiro_id = 0
+                for d, validas in preparados:
+                    apagadas = self._apagar(con, d, raiz, validas)
+                    importacao_id = con.execute(
+                        "INSERT INTO importacoes (dataset, arquivo, raiz, importada_em, linhas, substituiu)"
+                        " VALUES (?, ?, ?, ?, ?, ?)",
+                        (d.nome, arquivo[:200], raiz, agora, len(validas), 1 if apagadas else 0),
+                    ).lastrowid
+                    self._inserir(con, d, validas, importacao_id, raiz)
+                    inseridas += len(validas)
+                    substituidas += apagadas
+                    primeiro_id = primeiro_id or importacao_id
                 con.execute("COMMIT")
             except BaseException:
                 if con.in_transaction:
@@ -150,7 +169,7 @@ class ServicoImportacao:
                 raise
         finally:
             con.close()
-        return ResultadoImportacao(len(validas), substituidas, _fora_da_raiz(validas, raiz), importacao_id)
+        return ResultadoImportacao(inseridas, substituidas, primeiro_id)
 
     @staticmethod
     def _apagar(con, d: Dataset, raiz: str, validas: list[dict[str, Any]]) -> int:

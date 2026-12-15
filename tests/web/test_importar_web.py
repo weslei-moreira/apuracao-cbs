@@ -137,3 +137,51 @@ def test_arquivo_nao_e_csv_nem_xlsx(ctx):
     c, token = ctx
     r = enviar(c, token, b"\x00\x01binario", nome="foto.png")
     assert r.status_code == 422
+
+
+def test_origem_externa_e_barrada_antes_de_ler_o_arquivo(ctx):
+    c, token = ctx
+    r = c.post("/importar", data={"csrf_token": token, "tabela": "auto", "acao": "importar"},
+               files={"arquivo": ("operacoes_saida.csv", OPS)}, headers={"Origin": "https://site-malicioso.example"})
+    assert r.status_code == 403
+
+
+def test_content_length_gigante_e_barrado_antes_de_ler(ctx, monkeypatch):
+    c, token = ctx
+    monkeypatch.setattr(modulo_importar, "MAX_BYTES", 10)
+    monkeypatch.setattr(modulo_importar, "MARGEM_CORPO", 10)
+    r = c.post("/importar", data={"csrf_token": token, "tabela": "auto"}, files={"arquivo": ("operacoes_saida.csv", b"x" * 5000)})
+    assert r.status_code == 413
+
+
+def test_planilha_com_falha_na_segunda_aba_nao_grava_a_primeira(ctx, monkeypatch):
+    from apuracao_cbs.importacao.servico import ServicoImportacao
+
+    original = ServicoImportacao._inserir
+    chamadas = {"n": 0}
+
+    def segunda_falha(con, d, validas, importacao_id, raiz):
+        chamadas["n"] += 1
+        if chamadas["n"] == 2:
+            raise RuntimeError("falha simulada")
+        return original(con, d, validas, importacao_id, raiz)
+
+    monkeypatch.setattr(ServicoImportacao, "_inserir", staticmethod(segunda_falha))
+    c, token = ctx
+    r = enviar(c, token, gerar_xlsx(True), nome="exemplo.xlsx")
+    monkeypatch.undo()
+    assert r.status_code == 503 and "nada foi alterado" in r.text.lower()
+    assert "exemplo.xlsx" not in c.get("/importar").text  # nada no histórico
+
+
+def test_csv_com_virgula_como_separador_e_erro_claro(ctx):
+    c, token = ctx
+    ruim = f"cnpj,competencia,natureza,valor_bruto\n{LOJA1},2026-11,livro,1500,75\n"
+    r = enviar(c, token, ruim)
+    assert r.status_code == 422 and "mais colunas" in r.text
+
+
+def test_cnpj_de_outra_raiz_aparece_como_erro(ctx):
+    c, token = ctx
+    r = enviar(c, token, "cnpj;competencia;natureza;valor_bruto\n04252011000110;2026-11;livro;1,00\n")
+    assert r.status_code == 422 and "outra raiz" in r.text

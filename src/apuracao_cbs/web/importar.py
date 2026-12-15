@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import unicodedata
+import sqlite3
 from collections.abc import Callable
+from urllib.parse import urlparse
 from pathlib import Path, PurePath
 
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from apuracao_cbs.config.configuracao import carregar_configuracao
@@ -23,6 +25,7 @@ from apuracao_cbs.importacao.servico import (
 )
 
 MAX_BYTES = 10 * 1024 * 1024
+MARGEM_CORPO = 1024 * 1024  # envelope multipart além do arquivo
 MAX_ERROS_NA_TELA = 200
 
 _jinja = Environment(
@@ -38,6 +41,20 @@ def _nome_base(nome: str) -> str:
 
 def registrar_importar(app: FastAPI, pasta_dados: Path, exigir_csrf: Callable[..., None]) -> None:
     servico = ServicoImportacao(Banco(pasta_dados / "dados.db"))
+
+    @app.middleware("http")
+    async def barrar_antes_de_ler_o_corpo(request: Request, call_next):
+        """Confere origem e tamanho ANTES de o servidor receber o arquivo inteiro."""
+        if request.method == "POST" and request.url.path == "/importar":
+            origem = request.headers.get("origin")
+            if (origem and urlparse(origem).hostname not in ("127.0.0.1", "localhost")) or (
+                request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none")
+            ):
+                return PlainTextResponse("Origem não permitida.", status_code=403)
+            tamanho = request.headers.get("content-length", "")
+            if tamanho.isdigit() and int(tamanho) > MAX_BYTES + MARGEM_CORPO:
+                return PlainTextResponse("Arquivo grande demais.", status_code=413)
+        return await call_next(request)
 
     def raiz() -> str | None:
         config = carregar_configuracao(pasta_dados)
@@ -121,22 +138,20 @@ def registrar_importar(app: FastAPI, pasta_dados: Path, exigir_csrf: Callable[..
             return pagina(422, erros=erros[:MAX_ERROS_NA_TELA], erro=(
                 f"Encontrei {len(erros)} erro(s). Nada foi gravado. Corrija o arquivo e envie de novo."
                 + (f" Mostrando os primeiros {MAX_ERROS_NA_TELA}." if extra else "")))
-        avisos = [f"{DATASETS[d].rotulo}: {p.fora_da_raiz} linha(s) com CNPJ de outra raiz que não a configurada."
-                  for d, p in previas.items() if p.fora_da_raiz]
+        avisos: list[str] = []
         total = sum(p.validas for p in previas.values())
         if acao == "validar":
             return pagina(sucesso=f"Arquivo válido: {total} linha(s). Nada foi gravado.", conflito=conflitos or None, avisos=avisos)
         if conflitos and substituir != "sim":
             return pagina(409, conflito=conflitos, avisos=avisos, erro=(
                 "Já há dados importados para os períodos abaixo. Marque “Substituir” e envie de novo para trocá-los."))
-        inseridas = substituidas = 0
         try:
-            for dataset, (cabecalho, linhas) in pacotes.items():
-                resultado = servico.importar(dataset, cabecalho, linhas, nome, r, substituir=substituir == "sim")
-                inseridas += resultado.inseridas
-                substituidas += resultado.substituidas
+            resultado = servico.importar_lote(pacotes, nome, r, substituir=substituir == "sim")
         except (ImportacaoInvalida, ConflitoImportacao) as erro:  # corrida com outro envio
             return pagina(409, erro=str(erro))
+        except (sqlite3.Error, OSError, RuntimeError):
+            return pagina(503, erro="Não foi possível gravar agora; nada foi alterado. Tente de novo em instantes.")
+        inseridas, substituidas = resultado.inseridas, resultado.substituidas
         mensagem = f"Importadas {inseridas} linha(s)."
         if substituidas:
             mensagem += f" Substituídas {substituidas} linha(s) anteriores."

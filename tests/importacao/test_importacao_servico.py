@@ -1,6 +1,7 @@
 import pytest
 
 from apuracao_cbs.dados.banco import Banco
+from apuracao_cbs.importacao.esquemas import calcular_dv
 from apuracao_cbs.importacao.servico import (
     ConflitoImportacao,
     ImportacaoInvalida,
@@ -75,16 +76,61 @@ def test_falha_no_meio_desfaz_tudo(svc, monkeypatch):
     assert len(svc.historico(RAIZ)) == 1
 
 
+OUTRA = "87654321"
+LOJA_OUTRA = OUTRA + "0001" + calcular_dv(OUTRA + "0001")
+
+
 def test_raizes_diferentes_nao_conflitam(svc):
     svc.importar("operacoes_saida", CAB_OPS, [ops("2026-11")], "a.csv", RAIZ)
-    outra = "87654321"
-    svc.importar("operacoes_saida", CAB_OPS, [ops("2026-11")], "a.csv", outra)  # sem conflito
-    assert len(svc.ler("operacoes_saida", RAIZ)) == 1 and len(svc.ler("operacoes_saida", outra)) == 1
+    svc.importar("operacoes_saida", CAB_OPS, [ops("2026-11", cnpj=LOJA_OUTRA)], "a.csv", OUTRA)  # sem conflito
+    assert len(svc.ler("operacoes_saida", RAIZ)) == 1 and len(svc.ler("operacoes_saida", OUTRA)) == 1
 
 
-def test_cnpj_fora_da_raiz_e_contado_como_aviso(svc):
-    r = svc.importar("operacoes_saida", CAB_OPS, [ops("2026-11"), ops("2026-11", cnpj="04252011000110")], "a.csv", RAIZ)
-    assert r.fora_da_raiz == 1 and r.inseridas == 2
+def test_cnpj_de_outra_raiz_e_erro_e_nao_grava(svc):
+    with pytest.raises(ImportacaoInvalida) as info:
+        svc.importar("operacoes_saida", CAB_OPS, [ops("2026-11"), ops("2026-11", cnpj=LOJA_OUTRA, natureza="aluguel_imune")], "a.csv", RAIZ)
+    assert info.value.erros[0].coluna == "cnpj" and "outra raiz" in info.value.erros[0].mensagem
+    assert svc.ler("operacoes_saida", RAIZ) == []
+
+
+def test_arquivo_sem_linhas_de_dados_e_recusado(svc):
+    with pytest.raises(ImportacaoInvalida) as info:
+        svc.importar("operacoes_saida", CAB_OPS, [], "vazio.csv", RAIZ)
+    assert "sem linhas" in info.value.erros[0].mensagem and svc.historico(RAIZ) == []
+
+
+def test_lote_e_tudo_ou_nada_mesmo_com_falha_na_segunda_tabela(svc, monkeypatch):
+    lote = {
+        "estabelecimentos": (["cnpj", "nome", "tipo", "vende"], [{"cnpj": LOJA1, "nome": "L", "tipo": "loja", "vende": "S"}]),
+        "operacoes_saida": (CAB_OPS, [ops("2026-11")]),
+    }
+    original = ServicoImportacao._inserir.__func__ if hasattr(ServicoImportacao._inserir, "__func__") else ServicoImportacao._inserir
+    chamadas = {"n": 0}
+
+    def segunda_falha(con, d, validas, importacao_id, raiz):
+        chamadas["n"] += 1
+        if chamadas["n"] == 2:
+            raise RuntimeError("disco cheio")
+        return original(con, d, validas, importacao_id, raiz)
+
+    monkeypatch.setattr(ServicoImportacao, "_inserir", staticmethod(segunda_falha))
+    with pytest.raises(RuntimeError):
+        svc.importar_lote(lote, "contabilidade.xlsx", RAIZ)
+    monkeypatch.undo()
+    assert svc.contagens(RAIZ) == {n: 0 for n in svc.contagens(RAIZ)} and svc.historico(RAIZ) == []
+
+
+def test_lote_com_conflito_em_uma_tabela_nao_grava_as_outras(svc):
+    svc.importar("operacoes_saida", CAB_OPS, [ops("2026-11")], "a.csv", RAIZ)
+    lote = {
+        "estabelecimentos": (["cnpj", "nome", "tipo", "vende"], [{"cnpj": LOJA1, "nome": "L", "tipo": "loja", "vende": "S"}]),
+        "operacoes_saida": (CAB_OPS, [ops("2026-11", "5,00")]),
+    }
+    with pytest.raises(ConflitoImportacao):
+        svc.importar_lote(lote, "b.xlsx", RAIZ)
+    assert svc.contagens(RAIZ)["estabelecimentos"] == 0
+    r = svc.importar_lote(lote, "b.xlsx", RAIZ, substituir=True)
+    assert r.inseridas == 2 and r.substituidas == 1
 
 
 def test_historico_e_contagens(svc):

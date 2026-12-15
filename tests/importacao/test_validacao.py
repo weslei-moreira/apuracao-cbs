@@ -1,6 +1,6 @@
 import pytest
 
-from apuracao_cbs.importacao.esquemas import DATASETS, cnpj_valido, validar, verificar_cabecalho
+from apuracao_cbs.importacao.esquemas import DATASETS, calcular_dv, cnpj_valido, validar, verificar_cabecalho
 
 CNPJ_A = "12345678000195"  # DV válido, número fictício
 CNPJ_B = "12345678000276"
@@ -106,3 +106,48 @@ def test_cabecalho_com_coluna_obrigatoria_ausente():
 def test_texto_enorme_e_rejeitado():
     e = so_erros("estabelecimentos", [{"cnpj": CNPJ_A, "nome": "x" * 500, "tipo": "loja", "vende": "S"}])
     assert [x.coluna for x in e] == ["nome"]
+
+
+def test_linha_com_mais_celulas_que_o_cabecalho_e_erro():
+    # "1500,75" digitado em CSV separado por vírgula vira duas células
+    linha = {"cnpj": CNPJ_A, "competencia": "2026-11", "natureza": "livro", "valor_bruto": "1500", "__excesso__": 3}
+    erros = so_erros("operacoes_saida", [linha])
+    assert len(erros) == 1 and erros[0].linha == 2 and "mais colunas" in erros[0].mensagem and "';'" in erros[0].mensagem
+
+
+def test_cnpj_de_outra_raiz_e_erro_quando_a_raiz_e_conhecida():
+    linhas = [{"cnpj": CNPJ_A, "competencia": "2026-11", "natureza": "livro", "valor_bruto": "1"}]
+    assert validar(DATASETS["operacoes_saida"], linhas, raiz="12345678")[1] == []
+    erros = validar(DATASETS["operacoes_saida"], linhas, raiz="87654321")[1]
+    assert [e.coluna for e in erros] == ["cnpj"] and "outra raiz" in erros[0].mensagem
+
+
+def test_fornecedor_de_outra_raiz_e_livre():
+    linhas = [{"cnpj": CNPJ_A, "competencia": "2026-11", "categoria": "livro", "valor": "1", "fornecedor_cnpj": "04252011000110"}]
+    assert validar(DATASETS["compras_creditaveis"], linhas, raiz="12345678")[1] == []
+
+
+def test_cnpj_alfanumerico_com_dv_valido():
+    base = "AB12CD34000E"
+    cnpj = base + calcular_dv(base)
+    assert cnpj_valido(cnpj) and not cnpj_valido(base + "00")
+    validas, erros = validar(DATASETS["estabelecimentos"], [{"cnpj": cnpj.lower(), "nome": "x", "tipo": "loja", "vende": "S"}])
+    assert erros == [] and validas[0]["cnpj"] == cnpj
+
+
+@pytest.mark.parametrize("texto", ["1E+3", "\u0661\u0662", "1_000", "0x10", "+5"])
+def test_dinheiro_recusa_notacao_cientifica_e_outros_alfabetos(texto):
+    assert so_erros("operacoes_saida", [{"cnpj": CNPJ_A, "competencia": "2026-11", "natureza": "livro", "valor_bruto": texto}])
+
+
+@pytest.mark.parametrize("valor", ["educação", "EDUCACAO", "Educacao "])
+def test_vocabulario_ignora_acento_e_caixa(valor):
+    v, e = validar(DATASETS["estabelecimentos"], [{"cnpj": CNPJ_A, "nome": "x", "tipo": "escola", "vende": "N", "enquadramento_imunidade": valor}])
+    assert e == [] and v[0]["enquadramento_imunidade"] == "educacao"
+    v2, e2 = validar(DATASETS["lancamentos_cbs"], [{"competencia": "2026-11", "tipo": "Débito", "valor": "1"}])
+    assert e2 == [] and v2[0]["tipo"] == "debito"
+
+
+def test_cabecalho_com_colunas_repetidas_apos_normalizar():
+    erros = verificar_cabecalho(DATASETS["operacoes_saida"], ["CNPJ", "cnpj", "competencia", "natureza", "valor_bruto"])
+    assert len(erros) == 1 and "repetid" in erros[0].mensagem
