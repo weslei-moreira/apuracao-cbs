@@ -31,7 +31,7 @@ def ctx(tmp_path, receita):
     c.post("/configuracao", data={"ambiente": "prr-apuracao-cbs", "cnpj_base": RAIZ, "client_id": "id-teste",
                                    "client_secret": "segredo-teste", "csrf_token": token})
     banco = Banco(tmp_path / "dados.db")
-    return c, token, ServicoImportacao(banco), Recebido(banco)
+    return c, token, ServicoImportacao(banco), Recebido(banco, "prr-apuracao-cbs")
 
 
 def cadastrar(svc, nome_loja="Livraria Um"):
@@ -133,3 +133,32 @@ def test_sem_configuracao_orienta(tmp_path):
     app = criar_app(tmp_path, CofreMemoria(), lambda c, k: None)
     c = TestClient(app, base_url="http://127.0.0.1:8765")
     assert "configure" in c.get("/conciliacao").text.lower() and "configure" in c.get("/estabelecimentos").text.lower()
+
+
+def test_consulta_concluida_alimenta_a_conciliacao_pela_tela(tmp_path, receita):
+    from apuracao_cbs.rfb.cliente import ClienteReceita
+    from apuracao_cbs.rfb.token import GerenteToken
+
+    def fabrica(config, cred):
+        t = receita.transporte()
+        return ClienteReceita(config, GerenteToken(cred, t), t)
+
+    app = criar_app(tmp_path, CofreMemoria(), fabrica, relogio=lambda: datetime(2026, 12, 15, 10, 0, tzinfo=BRASILIA))
+    c = TestClient(app, base_url="http://127.0.0.1:8765")
+    token = app.state.csrf_token
+    c.headers["X-CSRF-Token"] = token
+    c.post("/configuracao", data={"ambiente": "prr-apuracao-cbs", "cnpj_base": RAIZ, "client_id": "id-teste",
+                                   "client_secret": "segredo-teste", "csrf_token": token})
+    c.post("/consultas/debitos", data={"csrf_token": token, "confirmar": "sim"})
+    d = debito_valido("TQ-00000001")
+    d["apuracao"][0]["debitos"][0]["chave"] = chave(LOJA)
+    receita.concluir("TQ-00000001", d)
+    c.post("/consultas/atualizar")
+    texto = c.get("/conciliacao").text
+    assert "2026-11" in texto and "R$ 10,50" in texto and "só na Receita" in texto.replace("so_receita", "só na Receita")
+
+
+def test_conciliacao_mostra_ultima_consulta_e_o_aviso_de_janela(ctx):
+    c, token, svc, rec = ctx
+    t = c.get("/conciliacao").text
+    assert "janela" in t.lower() and "nenhuma consulta concluída" in t.lower()

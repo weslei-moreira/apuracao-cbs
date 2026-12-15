@@ -16,6 +16,7 @@ from apuracao_cbs.dados.arquivos import ArmazemArquivos
 from apuracao_cbs.dados.banco import Banco
 from apuracao_cbs.dados.solicitacoes import BRASILIA, RepositorioSolicitacoes
 from apuracao_cbs.jobs.servico import APIS_DE_CONSULTA, ServicoConsultas
+from apuracao_cbs.recebido.ingestao import Recebido
 from apuracao_cbs.rfb.cliente import ClienteReceita
 from apuracao_cbs.rfb.erros import (
     CotaExcedida,
@@ -76,7 +77,8 @@ def registrar_consultas(
         credenciais = cofre.ler()
         if config is None or credenciais is None:
             return None
-        return ServicoConsultas(config, cliente_para(config, credenciais), repo, armazem, relogio)
+        return ServicoConsultas(config, cliente_para(config, credenciais), repo, armazem, relogio,
+                                recebido=Recebido(banco, config.ambiente.value))
 
     def pagina(status: int = 200, erro: str | None = None, sucesso: str | None = None) -> HTMLResponse:
         svc = servico()

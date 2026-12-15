@@ -63,17 +63,17 @@ def _esquema_importacao() -> str:
 
 ESQUEMA_RECEBIDO = """
 CREATE TABLE IF NOT EXISTS rf_debitos (
-    raiz TEXT NOT NULL, chave TEXT NOT NULL, competencia TEXT NOT NULL,
+    ambiente TEXT NOT NULL, raiz TEXT NOT NULL, chave TEXT NOT NULL, competencia TEXT NOT NULL,
     emitente TEXT, origem INTEGER, documento INTEGER, emissao TEXT, atualizacao TEXT NOT NULL,
     apurado INTEGER NOT NULL DEFAULT 0, saldo_devedor INTEGER NOT NULL DEFAULT 0,
     excedente INTEGER NOT NULL DEFAULT 0, inexigivel INTEGER NOT NULL DEFAULT 0,
     suspenso INTEGER NOT NULL DEFAULT 0, pgto_antecipado INTEGER NOT NULL DEFAULT 0,
     extinto INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (raiz, chave, competencia)
+    PRIMARY KEY (ambiente, raiz, chave, competencia)
 );
-CREATE INDEX IF NOT EXISTS ix_rf_debitos ON rf_debitos (raiz, competencia);
+CREATE INDEX IF NOT EXISTS ix_rf_debitos ON rf_debitos (ambiente, raiz, competencia);
 CREATE TABLE IF NOT EXISTS rf_creditos (
-    raiz TEXT NOT NULL, chave TEXT NOT NULL, competencia TEXT NOT NULL,
+    ambiente TEXT NOT NULL, raiz TEXT NOT NULL, chave TEXT NOT NULL, competencia TEXT NOT NULL,
     fornecedor TEXT, origem INTEGER, documento INTEGER, emissao TEXT, atualizacao TEXT NOT NULL,
     apurado INTEGER NOT NULL DEFAULT 0, excedente INTEGER NOT NULL DEFAULT 0,
     inapropriavel INTEGER NOT NULL DEFAULT 0, suspenso INTEGER NOT NULL DEFAULT 0,
@@ -81,25 +81,26 @@ CREATE TABLE IF NOT EXISTS rf_creditos (
     apropriado INTEGER NOT NULL DEFAULT 0, inutilizavel INTEGER NOT NULL DEFAULT 0,
     utilizado INTEGER NOT NULL DEFAULT 0, restabelecido INTEGER NOT NULL DEFAULT 0,
     saldo_credor INTEGER NOT NULL DEFAULT 0, pedido_ressarcimento INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (raiz, chave, competencia)
+    PRIMARY KEY (ambiente, raiz, chave, competencia)
 );
-CREATE INDEX IF NOT EXISTS ix_rf_creditos ON rf_creditos (raiz, competencia);
+CREATE INDEX IF NOT EXISTS ix_rf_creditos ON rf_creditos (ambiente, raiz, competencia);
 CREATE TABLE IF NOT EXISTS rf_pagamentos (
-    raiz TEXT NOT NULL, numero_darf TEXT NOT NULL, tipo INTEGER NOT NULL, sequencial INTEGER NOT NULL,
+    ambiente TEXT NOT NULL, raiz TEXT NOT NULL, numero_darf TEXT NOT NULL, tipo INTEGER NOT NULL,
+    sequencial INTEGER NOT NULL,
     competencia TEXT NOT NULL, data_arrecadacao TEXT, vencimento TEXT, ni TEXT, chave_dfe TEXT,
     principal INTEGER NOT NULL DEFAULT 0, multa INTEGER NOT NULL DEFAULT 0,
     juros INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (raiz, numero_darf, tipo, sequencial)
+    PRIMARY KEY (ambiente, raiz, numero_darf, tipo, sequencial)
 );
-CREATE INDEX IF NOT EXISTS ix_rf_pagamentos ON rf_pagamentos (raiz, competencia);
+CREATE INDEX IF NOT EXISTS ix_rf_pagamentos ON rf_pagamentos (ambiente, raiz, competencia);
 CREATE TABLE IF NOT EXISTS rf_recolhimentos (
-    raiz TEXT NOT NULL, numero_darf TEXT NOT NULL, sequencial INTEGER NOT NULL,
+    ambiente TEXT NOT NULL, raiz TEXT NOT NULL, numero_darf TEXT NOT NULL, sequencial INTEGER NOT NULL,
     competencia TEXT NOT NULL, data_arrecadacao TEXT, vencimento TEXT, ni_fornecedor TEXT, chave_dfe TEXT,
     principal INTEGER NOT NULL DEFAULT 0, multa INTEGER NOT NULL DEFAULT 0,
     juros INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (raiz, numero_darf, sequencial)
+    PRIMARY KEY (ambiente, raiz, numero_darf, sequencial)
 );
-CREATE INDEX IF NOT EXISTS ix_rf_recolhimentos ON rf_recolhimentos (raiz, competencia);
+CREATE INDEX IF NOT EXISTS ix_rf_recolhimentos ON rf_recolhimentos (ambiente, raiz, competencia);
 """
 
 

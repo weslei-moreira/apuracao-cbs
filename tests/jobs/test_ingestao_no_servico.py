@@ -23,7 +23,7 @@ def ambiente(tmp_path, receita):
     t = receita.transporte()
     cliente = ClienteReceita(config, GerenteToken(Credenciais("id-teste", "segredo-teste"), t), t)
     banco = Banco(tmp_path / "dados.db")
-    rec = Recebido(banco)
+    rec = Recebido(banco, config.ambiente.value)
     svc = ServicoConsultas(config, cliente, RepositorioSolicitacoes(banco), ArmazemArquivos(tmp_path),
                            lambda: datetime(2026, 12, 15, 10, 0, tzinfo=BRASILIA), recebido=rec)
     return svc, rec, receita
@@ -44,7 +44,7 @@ def test_arquivo_de_outra_raiz_nao_quebra_o_download_e_avisa(ambiente):
     arquivo["ni"] = "87654321"
     receita.concluir(s.tiquete, arquivo)
     atualizada = svc.atualizar(s.id)
-    assert atualizada.arquivo and "outra raiz" in (atualizada.avisos or "")
+    assert atualizada.arquivo and "raiz" in (atualizada.avisos or "")
     assert rec.listar("debitos", RAIZ) == []
 
 
@@ -80,3 +80,36 @@ def test_reprocessar_aplica_os_arquivos_do_mais_antigo_para_o_mais_novo(ambiente
     svc.atualizar(b.id)
     svc.reprocessar()
     assert rec.listar("debitos", RAIZ)[0]["apurado"] == 200
+
+
+def test_itens_ignorados_geram_aviso_na_solicitacao(ambiente):
+    svc, rec, receita = ambiente
+    s = svc.abrir("debitos")
+    arquivo = debito_valido(s.tiquete)
+    arquivo["apuracao"][0]["debitos"].append({"chave": "x", "cbs": {"apurado": "abc"}})
+    receita.concluir(s.tiquete, arquivo)
+    atualizada = svc.atualizar(s.id)
+    assert "não puderam ser lidos" in (atualizada.avisos or "") and len(rec.listar("debitos", RAIZ)) == 1
+
+
+def test_reprocessar_limpa_o_que_nao_esta_mais_nos_arquivos(ambiente):
+    svc, rec, receita = ambiente
+    s = svc.abrir("debitos")
+    receita.concluir(s.tiquete, debito_valido(s.tiquete))
+    svc.atualizar(s.id)
+    outro = debito_valido()
+    outro["apuracao"][0]["debitos"][0]["chave"] = "9" * 44
+    rec.ingerir("debitos", RAIZ, outro)  # resíduo que não vem de nenhum arquivo guardado
+    assert len(rec.listar("debitos", RAIZ)) == 2
+    svc.reprocessar()
+    assert len(rec.listar("debitos", RAIZ)) == 1
+
+
+def test_reprocessar_com_json_que_nao_e_objeto_nao_quebra(ambiente, tmp_path):
+    svc, rec, receita = ambiente
+    s = svc.abrir("debitos")
+    receita.situacoes[s.tiquete] = "CONCLUIDA"
+    receita.arquivos_brutos[s.tiquete] = b"[1, 2]"
+    svc.atualizar(s.id)
+    r = svc.reprocessar()
+    assert r.falhas == 1 and rec.listar("debitos", RAIZ) == []

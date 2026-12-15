@@ -34,14 +34,15 @@ def cadastro(banco: Banco, raiz: str) -> dict[str, str]:
             "SELECT cnpj, nome FROM imp_estabelecimentos WHERE raiz = ?", (raiz,))}
 
 
-def debitos_por_filial(banco: Banco, raiz: str) -> list[LinhaFilial]:
+def debitos_por_filial(banco: Banco, raiz: str, ambiente: str) -> list[LinhaFilial]:
     """Soma os débitos por competência e emitente. Nada é distribuído às escondidas:
     o que não tem filial identificável fica em categorias próprias, e a soma fecha com o total."""
     conhecidas = cadastro(banco, raiz)
     acumulado: dict[tuple[str, str, str], list[int]] = {}
     with closing(banco.conectar()) as con:
         for l in con.execute(
-            "SELECT competencia, emitente, apurado, saldo_devedor, extinto FROM rf_debitos WHERE raiz = ?", (raiz,)
+            "SELECT competencia, emitente, apurado, saldo_devedor, extinto FROM rf_debitos WHERE ambiente = ? AND raiz = ?",
+            (ambiente, raiz),
         ):
             emitente = l["emitente"]
             if emitente is None:

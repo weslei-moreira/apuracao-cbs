@@ -10,7 +10,7 @@
   th, td { border-bottom: 1px solid #ddd; padding: .35rem .5rem; text-align: left; font-size: .92rem; }
   td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   .confere { color: #1a6b2f; font-weight: 600; } .diferenca { color: #a11; font-weight: 600; }
-  .so_receita, .so_contabilidade { color: #8a5a00; font-weight: 600; } .informativo { color: #555; }
+  .so_receita, .so_contabilidade, .parcial { color: #8a5a00; font-weight: 600; } .informativo { color: #555; }
   button { padding: .35rem .8rem; cursor: pointer; }
   .aviso { background: #fff7e0; border: 1px solid #e0c36a; padding: .75rem; margin-top: 1rem; }
   .ok { background: #e6f4ea; border: 1px solid #7fb98f; padding: .75rem; margin-top: 1rem; }
@@ -28,7 +28,12 @@
 <div class="aviso">
   A conciliação usa os arquivos já baixados em <a href="/consultas">Consultas</a> e os lançamentos importados em <a href="/importar">Importar</a>.
   Os arquivos da Receita são incrementais (só o que mudou nos últimos 8 dias): consulte pelo menos uma vez por semana para o mês ficar completo.
-  Diferença = contabilidade − Receita. Tolerância: R$ 0,01.
+  Diferença = contabilidade − Receita. Tolerância: R$ 0,01. “Confere” vale só para o que já foi baixado: se faltar uma consulta,
+  o mês pode estar incompleto. Pagamentos: comparo o seu PCONT (total com multa e juros, por período de apuração) com os lançamentos
+  de pagamento. Estornos não têm tema na contabilidade importada e aparecem como informação.
+</div>
+<div class="aviso">Última consulta concluída (a janela incremental da Receita é de 8 dias):
+  <ul>{% for rotulo, quando in ultimas %}<li>{{ rotulo }}: {% if quando %}{{ quando }}{% else %}nenhuma consulta concluída ainda{% endif %}</li>{% endfor %}</ul>
 </div>
 <form method="post" action="/conciliacao/reprocessar" style="display:inline">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -45,7 +50,7 @@
   <thead><tr><th>Competência</th><th>Tema</th><th class="n">Receita</th><th class="n">Contabilidade</th><th class="n">Diferença</th><th>Situação</th></tr></thead>
   <tbody>{% for l in resumo %}
     <tr><td>{{ l.competencia }}</td><td>{{ temas[l.tema] }}</td><td class="n">{{ l.api | reais }}</td>
-        <td class="n">{{ l.contabilidade | reais if l.situacao != "informativo" else "" }}</td>
+        <td class="n">{{ l.contabilidade | reais if l.tema in ("debitos", "creditos", "pagamentos", "estornos") else "" }}</td>
         <td class="n">{{ l.diferenca | reais if l.situacao != "informativo" else "" }}</td>
         <td class="{{ l.situacao }}">{{ situacoes[l.situacao] }}</td></tr>
   {% endfor %}</tbody>

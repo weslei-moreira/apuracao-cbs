@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from contextlib import closing
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -20,7 +21,7 @@ TABELAS = {
     "pagamentos": "rf_pagamentos", "recolhimentos": "rf_recolhimentos",
 }
 PA = re.compile(r"(0[1-9]|1[0-2])/([0-9]{4})")
-CHAVE_44 = re.compile(r"[0-9]{44}")
+CHAVE_44 = re.compile(r"[0-9]{6}[0-9A-Z]{12}[0-9]{26}")  # CNPJ nas posições 7 a 20 pode ser alfanumérico
 
 
 class ArquivoDeOutraRaiz(Exception):
@@ -32,6 +33,7 @@ class ResultadoIngestao:
     lidos: int
     gravados: int
     ignorados: int
+    falhas: int = 0  # arquivos inteiros que não puderam ser lidos (só em reconstruir)
 
 
 def _centavos(valor: Any) -> int:
@@ -70,24 +72,49 @@ def _terceiro_da_chave(chave: str) -> str | None:
 
 
 class Recebido:
-    def __init__(self, banco: Banco) -> None:
+    def __init__(self, banco: Banco, ambiente: str) -> None:
         self._banco = banco
+        self._ambiente = ambiente  # produção restrita (testes) e produção nunca se misturam
 
     def listar(self, api: str, raiz: str) -> list[dict[str, Any]]:
         if api not in TABELAS:
             raise ValueError(f"API desconhecida: {api}")
         with closing(self._banco.conectar()) as con:
             return [dict(l) for l in con.execute(
-                f"SELECT * FROM {TABELAS[api]} WHERE raiz = ? ORDER BY 2, 3, 4", (raiz,))]
+                f"SELECT * FROM {TABELAS[api]} WHERE ambiente = ? AND raiz = ? ORDER BY 3, 4, 5",
+                (self._ambiente, raiz))]
 
     def ingerir(self, api: str, raiz: str, conteudo: dict) -> ResultadoIngestao:
+        with closing(self._banco.conectar()) as con, con:
+            return self._ingerir_em(con, api, raiz, conteudo)
+
+    def reconstruir(self, raiz: str, itens: Iterable[tuple[str, Any]]) -> ResultadoIngestao:
+        """Apaga o que há para a raiz neste ambiente e reaplica os arquivos, tudo numa transação.
+        Arquivo ilegível é contado em `falhas` e pulado; erro inesperado desfaz tudo."""
+        lidos = gravados = ignorados = falhas = 0
+        with closing(self._banco.conectar()) as con, con:
+            for tabela in TABELAS.values():
+                con.execute(f"DELETE FROM {tabela} WHERE ambiente = ? AND raiz = ?", (self._ambiente, raiz))
+            for api, conteudo in itens:
+                try:
+                    r = self._ingerir_em(con, api, raiz, conteudo)
+                except (ArquivoDeOutraRaiz, AttributeError, TypeError, ValueError):
+                    falhas += 1
+                    continue
+                lidos += r.lidos
+                gravados += r.gravados
+                ignorados += r.ignorados
+        return ResultadoIngestao(lidos, gravados, ignorados, falhas)
+
+    def _ingerir_em(self, con, api: str, raiz: str, conteudo: Any) -> ResultadoIngestao:
         if api not in TABELAS:
             raise ValueError(f"API desconhecida: {api}")
-        if str(conteudo.get("ni", raiz)) != raiz:
-            raise ArquivoDeOutraRaiz("O arquivo pertence a outra raiz de CNPJ.")
+        if not isinstance(conteudo, dict):
+            raise ValueError("O arquivo não é um objeto JSON.")
+        if str(conteudo.get("ni", "")) != raiz:  # o schema exige `ni`: ausente também é recusado
+            raise ArquivoDeOutraRaiz("O arquivo não é da raiz de CNPJ configurada.")
         linhas, ignorados = getattr(self, f"_ler_{api}")(conteudo)
-        with closing(self._banco.conectar()) as con, con:
-            gravados = sum(self._gravar(con, api, raiz, l) for l in linhas)
+        gravados = sum(self._gravar(con, api, raiz, l) for l in linhas)
         return ResultadoIngestao(len(linhas) + ignorados, gravados, ignorados)
 
     # ---- leitura (tolerante: item ruim é contado e pulado) -----------------------------
@@ -144,7 +171,10 @@ class Recebido:
                 ignorados += 1
                 continue
             for p in bloco.get("pagamentos") or []:
-                for comp in (p.get("composicao") or []) if isinstance(p, dict) else []:
+                if not isinstance(p, dict) or p.get("tipo") not in (1, 2):
+                    ignorados += 1
+                    continue
+                for comp in p.get("composicao") or []:
                     try:
                         linhas.append({
                             "numero_darf": str(p["numeroDARF"]), "tipo": int(p["tipo"]),
@@ -165,7 +195,10 @@ class Recebido:
                 ignorados += 1
                 continue
             for p in bloco.get("pagamentos") or []:
-                for comp in (p.get("composicao") or []) if isinstance(p, dict) else []:
+                if not isinstance(p, dict):
+                    ignorados += 1
+                    continue
+                for comp in p.get("composicao") or []:
                     try:
                         linhas.append({
                             "numero_darf": str(p["numeroDARF"]), "sequencial": int(comp["sequencial"]),
@@ -180,19 +213,19 @@ class Recebido:
         return linhas, ignorados
 
     # ---- gravação ---------------------------------------------------------------------
-    @staticmethod
-    def _gravar(con, api: str, raiz: str, linha: dict[str, Any]) -> int:
+    def _gravar(self, con, api: str, raiz: str, linha: dict[str, Any]) -> int:
         tabela = TABELAS[api]
-        colunas = ["raiz", *linha]
+        colunas = ["ambiente", "raiz", *linha]
         marcas = ", ".join("?" for _ in colunas)
-        valores = [raiz, *linha.values()]
+        valores = [self._ambiente, raiz, *linha.values()]
         if api in ("debitos", "creditos"):
-            chave_pk = "raiz, chave, competencia"
+            chave_pk = "ambiente, raiz, chave, competencia"
             atualiza = ", ".join(f"{c} = excluded.{c}" for c in linha if c not in ("chave", "competencia"))
             sql = (f"INSERT INTO {tabela} ({', '.join(colunas)}) VALUES ({marcas}) "
                    f"ON CONFLICT({chave_pk}) DO UPDATE SET {atualiza} WHERE excluded.atualizacao >= {tabela}.atualizacao")
         else:
-            pk = "raiz, numero_darf, tipo, sequencial" if api == "pagamentos" else "raiz, numero_darf, sequencial"
+            pk = ("ambiente, raiz, numero_darf, tipo, sequencial" if api == "pagamentos"
+                  else "ambiente, raiz, numero_darf, sequencial")
             chaves = set(pk.replace(" ", "").split(","))
             atualiza = ", ".join(f"{c} = excluded.{c}" for c in colunas if c not in chaves)
             sql = f"INSERT INTO {tabela} ({', '.join(colunas)}) VALUES ({marcas}) ON CONFLICT({pk}) DO UPDATE SET {atualiza}"

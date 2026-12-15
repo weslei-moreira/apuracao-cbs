@@ -228,30 +228,31 @@ class ServicoConsultas:
             conteudo = json.loads(bruto)
             if not isinstance(conteudo, dict):
                 return None
-            self._recebido.ingerir(api, self._config.cnpj_base, conteudo)
+            resultado = self._recebido.ingerir(api, self._config.cnpj_base, conteudo)
+            if resultado.ignorados:
+                return f"{resultado.ignorados} item(ns) do arquivo não puderam ser lidos e ficaram fora da conciliação."
         except ArquivoDeOutraRaiz:
-            return "O arquivo é de outra raiz de CNPJ e não foi usado na conciliação."
+            return "O arquivo não é da raiz de CNPJ configurada e não foi usado na conciliação."
         except Exception:
             return "Não foi possível processar o arquivo para a conciliação; use Reprocessar."
         return None
 
     def reprocessar(self) -> ResultadoIngestao:
-        """Refaz as tabelas normalizadas a partir dos arquivos guardados, do mais antigo ao mais novo."""
+        """Refaz as tabelas normalizadas a partir dos arquivos guardados (do mais antigo ao mais novo),
+        numa única transação, apagando antes o que havia para esta raiz e ambiente."""
         if self._recebido is None:
             return ResultadoIngestao(0, 0, 0)
         ambiente, cnpj = self._chave
-        lidos = gravados = ignorados = 0
-        for s in reversed(self._repo.listar(ambiente, cnpj, limite=100_000)):
-            if s.api not in TABELAS or s.situacao != "CONCLUIDA" or not s.arquivo:
-                continue
-            try:
-                r = self._recebido.ingerir(s.api, cnpj, self._armazem.ler(s.arquivo))
-            except (ArquivoDeOutraRaiz, ValueError, OSError):
-                continue
-            lidos += r.lidos
-            gravados += r.gravados
-            ignorados += r.ignorados
-        return ResultadoIngestao(lidos, gravados, ignorados)
+
+        def arquivos():
+            for s in reversed(self._repo.listar(ambiente, cnpj, limite=100_000)):
+                if s.api in TABELAS and s.situacao == "CONCLUIDA" and s.arquivo:
+                    try:
+                        yield s.api, self._armazem.ler(s.arquivo)
+                    except (ValueError, OSError):
+                        yield s.api, None  # arquivo ilegível: vira 'falha', não erro 500
+
+        return self._recebido.reconstruir(cnpj, arquivos())
 
     @staticmethod
     def _validar(api: str, bruto: bytes) -> list[str]:

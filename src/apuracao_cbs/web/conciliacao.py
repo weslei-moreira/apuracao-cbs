@@ -17,7 +17,7 @@ from apuracao_cbs.conciliacao.conciliar import BASES_CREDITO, conciliar
 from apuracao_cbs.config.configuracao import Configuracao, carregar_configuracao
 from apuracao_cbs.dados.arquivos import ArmazemArquivos
 from apuracao_cbs.dados.banco import Banco
-from apuracao_cbs.dados.solicitacoes import RepositorioSolicitacoes
+from apuracao_cbs.dados.solicitacoes import BRASILIA, RepositorioSolicitacoes
 from apuracao_cbs.importacao.servico import ServicoImportacao
 from apuracao_cbs.jobs.servico import ServicoConsultas
 from apuracao_cbs.recebido.ingestao import Recebido
@@ -39,11 +39,15 @@ _jinja.filters["reais"] = reais
 SITUACOES = {
     "confere": "confere", "diferenca": "diferença", "so_receita": "só na Receita",
     "so_contabilidade": "só na contabilidade", "informativo": "informativo",
+    "parcial": "diferença possível: há débitos sem filial identificável neste mês",
 }
 TEMAS = {
-    "debitos": "Débitos", "creditos": "Créditos", "pagamentos": "Pagamentos (PCONT)",
-    "recolhimento_rad": "Recolhimento como adquirente (RAD)",
+    "debitos": "Débitos", "creditos": "Créditos", "pagamentos": "Pagamentos seus (PCONT)",
+    "pagamentos_adquirentes": "Pagamentos de adquirentes que extinguem seus débitos (RAD)",
+    "recolhimentos_proprios": "Recolhimentos seus como adquirente (RAD)",
+    "estornos": "Estornos lançados na contabilidade (sem tema definido)",
 }
+APIS_ROTULO = {"debitos": "Débitos", "creditos": "Créditos", "pagamentos": "Pagamentos", "recolhimentos": "Recolhimentos"}
 CNPJ_14 = re.compile(r"[0-9A-Za-z]{14}")
 
 
@@ -52,9 +56,15 @@ def registrar_conciliacao(app: FastAPI, pasta_dados: Path, exigir_csrf: Callable
     banco = Banco(pasta_dados / "dados.db")
     importacao = ServicoImportacao(banco)
 
+    repositorio = RepositorioSolicitacoes(banco)
+
     def raiz() -> str | None:
         config = carregar_configuracao(pasta_dados)
         return config.cnpj_base if config else None
+
+    def ambiente() -> str | None:
+        config = carregar_configuracao(pasta_dados)
+        return config.ambiente.value if config else None
 
     # ---------------- estabelecimentos ----------------
     def pagina_cadastro(status: int = 200, erro: str | None = None, sucesso: str | None = None) -> HTMLResponse:
@@ -100,13 +110,18 @@ def registrar_conciliacao(app: FastAPI, pasta_dados: Path, exigir_csrf: Callable
         contexto: dict = {"configurado": r is not None, "csrf_token": app.state.csrf_token, "base": base,
                           "bases": BASES_CREDITO, "situacoes": SITUACOES, "temas": TEMAS, "sucesso": None}
         if reprocessado.isascii() and reprocessado.isdigit():
-            contexto["sucesso"] = f"Arquivos reprocessados: {int(reprocessado)} registro(s) atualizado(s)."
+            contexto["sucesso"] = f"Arquivos reprocessados: {int(reprocessado)} registro(s) processado(s)."
         if r is not None:
+            amb = ambiente()
             nomes = cadastro(banco, r)
-            resultado = conciliar(banco, r, base_credito=base)
+            resultado = conciliar(banco, r, amb, base_credito=base)
+            ultimas = []
+            for api, rotulo in APIS_ROTULO.items():
+                quando = repositorio.ultima_concluida(api, amb, r)
+                ultimas.append((rotulo, quando.astimezone(BRASILIA).strftime("%d/%m/%Y %H:%M") if quando else None))
             contexto.update(
-                resumo=resultado.resumo, por_filial=resultado.por_filial, nomes=nomes,
-                atribuicao=debitos_por_filial(banco, r), rotulos=ROTULOS)
+                resumo=resultado.resumo, por_filial=resultado.por_filial, nomes=nomes, ultimas=ultimas,
+                atribuicao=debitos_por_filial(banco, r, amb), rotulos=ROTULOS)
         return HTMLResponse(_jinja.get_template("conciliacao.html").render(**contexto))
 
     @app.post("/conciliacao/reprocessar")
@@ -115,8 +130,8 @@ def registrar_conciliacao(app: FastAPI, pasta_dados: Path, exigir_csrf: Callable
         r = raiz()
         gravados = 0
         if r is not None:
-            config = Configuracao(ambiente=carregar_configuracao(pasta_dados).ambiente, cnpj_base=r)
-            svc = ServicoConsultas(config, None, RepositorioSolicitacoes(banco), ArmazemArquivos(pasta_dados),  # type: ignore[arg-type]
-                                   relogio, recebido=Recebido(banco))
+            config = carregar_configuracao(pasta_dados)
+            svc = ServicoConsultas(config, None, repositorio, ArmazemArquivos(pasta_dados),  # type: ignore[arg-type]
+                                   relogio, recebido=Recebido(banco, config.ambiente.value))
             gravados = svc.reprocessar().gravados
         return RedirectResponse(f"/conciliacao?reprocessado={gravados}", status_code=303)
