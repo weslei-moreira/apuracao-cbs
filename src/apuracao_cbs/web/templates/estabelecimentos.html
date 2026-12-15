@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Apuração CBS — Estabelecimentos</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 70rem; margin: 2rem auto; padding: 0 1rem; color: #1b1b1b; }
+  table { border-collapse: collapse; width: 100%; margin-top: .5rem; }
+  th, td { border-bottom: 1px solid #ddd; padding: .35rem .4rem; text-align: left; vertical-align: top; font-size: .9rem; }
+  input, select { font-size: .9rem; padding: .2rem; }
+  button { padding: .25rem .6rem; cursor: pointer; }
+  .aviso { background: #fff7e0; border: 1px solid #e0c36a; padding: .75rem; margin-top: 1rem; }
+  .erro { background: #fde8e8; border: 1px solid #d98080; padding: .75rem; margin-top: 1rem; }
+  .ok { background: #e6f4ea; border: 1px solid #7fb98f; padding: .75rem; margin-top: 1rem; }
+</style>
+</head>
+<body>
+<h1>Apuração CBS</h1>
+<nav><a href="/">Configuração</a> · <a href="/consultas">Consultas</a> · <a href="/darf">DARF</a> · <a href="/importar">Importar</a> · <strong>Estabelecimentos</strong> · <a href="/conciliacao">Conciliação</a></nav>
+<h2>Estabelecimentos</h2>
+{% if erro %}<div class="erro" role="alert">{{ erro }}</div>{% endif %}
+{% if sucesso %}<div class="ok" role="status">{{ sucesso }}</div>{% endif %}
+{% if not configurado %}
+<div class="aviso">Configure a conexão na página de <a href="/">Configuração</a> antes de usar o cadastro.</div>
+{% else %}
+<div class="aviso">“Vende = S” marca o CNPJ como <strong>com atividade comercial</strong> (vendas habituais); “N” marca como sem atividade comercial.
+Para incluir CNPJs novos, importe a tabela <a href="/importar">estabelecimentos</a>. Reimportar um CNPJ substitui o que foi editado aqui.</div>
+<p>Com atividade comercial: {{ com_comercio }} · Sem atividade comercial: {{ sem_comercio }}</p>
+<table>
+  <thead><tr><th>CNPJ</th><th>Nome</th><th>Tipo</th><th>Vende</th><th>Enquadramento de imunidade</th><th>Ativo</th><th></th></tr></thead>
+  <tbody>
+  {% for e in estabelecimentos %}
+    {% set f = "f" ~ loop.index %}
+    <tr>
+      <td>{{ e.cnpj }}</td>
+      <td><input form="{{ f }}" name="nome" value="{{ e.nome }}" size="28" required></td>
+      <td><select form="{{ f }}" name="tipo">{% for t in ["loja","sels","igreja","escola","outro"] %}<option value="{{ t }}"{% if e.tipo == t %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></td>
+      <td><select form="{{ f }}" name="vende">{% for v in ["S","N"] %}<option value="{{ v }}"{% if e.vende == v %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></td>
+      <td><select form="{{ f }}" name="enquadramento_imunidade"><option value="">(não informado)</option>{% for q in ["religiosa","educacao","assistencia","nenhum"] %}<option value="{{ q }}"{% if e.enquadramento_imunidade == q %} selected{% endif %}>{{ q }}</option>{% endfor %}</select></td>
+      <td><select form="{{ f }}" name="ativo">{% for a in ["S","N"] %}<option value="{{ a }}"{% if e.ativo == a %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></td>
+      <td><form id="{{ f }}" method="post" action="/estabelecimentos/{{ e.cnpj }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Salvar</button></form></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7">Nenhum estabelecimento ainda. Importe a tabela “estabelecimentos”.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+</body>
+</html>

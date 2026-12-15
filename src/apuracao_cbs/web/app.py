@@ -23,6 +23,7 @@ from apuracao_cbs.config.configuracao import (
     salvar_configuracao,
 )
 from apuracao_cbs.rfb.cliente import ClienteReceita
+from apuracao_cbs.web.conciliacao import registrar_conciliacao
 from apuracao_cbs.web.consultas import registrar_consultas
 from apuracao_cbs.web.darf import registrar_darf
 from apuracao_cbs.web.importar import registrar_importar
@@ -155,4 +156,5 @@ def criar_app(
         relogio or (lambda: datetime.now(timezone.utc)),
     )
     registrar_importar(app, pasta_dados, exigir_origem_e_token)
+    registrar_conciliacao(app, pasta_dados, exigir_origem_e_token, relogio or (lambda: datetime.now(timezone.utc)))
     return app

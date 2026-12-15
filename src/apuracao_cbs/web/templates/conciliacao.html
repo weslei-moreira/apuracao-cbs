@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Apuração CBS — Conciliação</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 70rem; margin: 2rem auto; padding: 0 1rem; color: #1b1b1b; }
+  table { border-collapse: collapse; width: 100%; margin-top: .5rem; }
+  th, td { border-bottom: 1px solid #ddd; padding: .35rem .5rem; text-align: left; font-size: .92rem; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .confere { color: #1a6b2f; font-weight: 600; } .diferenca { color: #a11; font-weight: 600; }
+  .so_receita, .so_contabilidade { color: #8a5a00; font-weight: 600; } .informativo { color: #555; }
+  button { padding: .35rem .8rem; cursor: pointer; }
+  .aviso { background: #fff7e0; border: 1px solid #e0c36a; padding: .75rem; margin-top: 1rem; }
+  .ok { background: #e6f4ea; border: 1px solid #7fb98f; padding: .75rem; margin-top: 1rem; }
+  small { color: #555; }
+</style>
+</head>
+<body>
+<h1>Apuração CBS</h1>
+<nav><a href="/">Configuração</a> · <a href="/consultas">Consultas</a> · <a href="/darf">DARF</a> · <a href="/importar">Importar</a> · <a href="/estabelecimentos">Estabelecimentos</a> · <strong>Conciliação</strong></nav>
+<h2>Conciliação: Receita x contabilidade</h2>
+{% if sucesso %}<div class="ok" role="status">{{ sucesso }}</div>{% endif %}
+{% if not configurado %}
+<div class="aviso">Configure a conexão na página de <a href="/">Configuração</a> antes de conciliar.</div>
+{% else %}
+<div class="aviso">
+  A conciliação usa os arquivos já baixados em <a href="/consultas">Consultas</a> e os lançamentos importados em <a href="/importar">Importar</a>.
+  Os arquivos da Receita são incrementais (só o que mudou nos últimos 8 dias): consulte pelo menos uma vez por semana para o mês ficar completo.
+  Diferença = contabilidade − Receita. Tolerância: R$ 0,01.
+</div>
+<form method="post" action="/conciliacao/reprocessar" style="display:inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit">Reprocessar arquivos baixados</button>
+</form>
+<form method="get" action="/conciliacao" style="display:inline; margin-left:1rem">
+  <label>Base dos créditos da Receita
+    <select name="base" onchange="this.form.submit()">{% for b in bases %}<option value="{{ b }}"{% if b == base %} selected{% endif %}>{{ b }}</option>{% endfor %}</select></label>
+</form>
+
+<h3>Resumo por mês</h3>
+{% if resumo %}
+<table>
+  <thead><tr><th>Competência</th><th>Tema</th><th class="n">Receita</th><th class="n">Contabilidade</th><th class="n">Diferença</th><th>Situação</th></tr></thead>
+  <tbody>{% for l in resumo %}
+    <tr><td>{{ l.competencia }}</td><td>{{ temas[l.tema] }}</td><td class="n">{{ l.api | reais }}</td>
+        <td class="n">{{ l.contabilidade | reais if l.situacao != "informativo" else "" }}</td>
+        <td class="n">{{ l.diferenca | reais if l.situacao != "informativo" else "" }}</td>
+        <td class="{{ l.situacao }}">{{ situacoes[l.situacao] }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}
+<p>Nada para conciliar ainda. Consulte os débitos na tela <a href="/consultas">Consultas</a> e importe os lançamentos de CBS da contabilidade.</p>
+{% endif %}
+
+<h3>Débitos por filial (Receita x contabilidade)</h3>
+{% if por_filial %}
+<table>
+  <thead><tr><th>Competência</th><th>CNPJ</th><th>Nome</th><th class="n">Receita</th><th class="n">Contabilidade</th><th class="n">Diferença</th><th>Situação</th></tr></thead>
+  <tbody>{% for l in por_filial %}
+    <tr><td>{{ l.competencia }}</td>
+        <td>{% if l.destino == "sem_cnpj" %}lançamento sem CNPJ{% elif l.destino == "sem_atribuicao" %}débito sem filial identificável{% else %}{{ l.destino }}{% endif %}</td>
+        <td>{{ nomes.get(l.destino, "") }}</td>
+        <td class="n">{{ l.api | reais }}</td><td class="n">{{ l.contabilidade | reais }}</td><td class="n">{{ l.diferenca | reais }}</td>
+        <td class="{{ l.situacao }}">{{ situacoes[l.situacao] }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}<p>Sem débitos por filial ainda.</p>{% endif %}
+
+<h3>Como os débitos da Receita foram atribuídos</h3>
+<p><small>A API da Receita traz só a chave do documento. A filial é o CNPJ do emitente, nas posições 7 a 20 da chave de 44 dígitos. Os créditos não têm filial na API (a chave traz o fornecedor, não o comprador).</small></p>
+{% if atribuicao %}
+<table>
+  <thead><tr><th>Competência</th><th>Destino</th><th>Nome</th><th class="n">Apurado</th><th class="n">Saldo devedor</th><th class="n">Documentos</th></tr></thead>
+  <tbody>{% for l in atribuicao %}
+    <tr><td>{{ l.competencia }}</td><td>{% if l.categoria == "filial" %}{{ l.destino }}{% elif l.categoria == "nao_cadastrada" %}{{ l.destino }} <small>({{ rotulos[l.categoria] }})</small>{% else %}{{ rotulos[l.categoria] }}{% endif %}</td>
+        <td>{{ l.nome or "" }}</td><td class="n">{{ l.apurado | reais }}</td><td class="n">{{ l.saldo_devedor | reais }}</td><td class="n">{{ l.documentos }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}<p>Sem débitos recebidos ainda.</p>{% endif %}
+{% endif %}
+</body>
+</html>

@@ -158,3 +158,30 @@ def test_lancamento_sem_cnpj_e_dataset_desconhecido(svc):
         svc.ler("usuarios; DROP TABLE x", RAIZ)
     with pytest.raises(ValueError):
         svc.importar("inexistente", [], [], "x", RAIZ)
+
+
+def test_atualizar_estabelecimento(svc):
+    cab = ["cnpj", "nome", "tipo", "vende"]
+    svc.importar("estabelecimentos", cab, [{"cnpj": LOJA1, "nome": "Antes", "tipo": "loja", "vende": "S"}], "a.csv", RAIZ)
+    erros = svc.atualizar_estabelecimento(RAIZ, LOJA1, {"nome": " Depois ", "tipo": "Igreja", "vende": "n",
+                                                       "enquadramento_imunidade": "Religiosa", "ativo": "S"})
+    assert erros == []
+    (linha,) = svc.ler("estabelecimentos", RAIZ)
+    assert (linha["nome"], linha["tipo"], linha["vende"], linha["enquadramento_imunidade"]) == ("Depois", "igreja", "N", "religiosa")
+
+
+def test_atualizar_estabelecimento_invalido_nao_altera(svc):
+    cab = ["cnpj", "nome", "tipo", "vende"]
+    svc.importar("estabelecimentos", cab, [{"cnpj": LOJA1, "nome": "Antes", "tipo": "loja", "vende": "S"}], "a.csv", RAIZ)
+    erros = svc.atualizar_estabelecimento(RAIZ, LOJA1, {"nome": "", "tipo": "banca", "vende": "talvez"})
+    assert {e.coluna for e in erros} == {"nome", "tipo", "vende"}
+    assert svc.ler("estabelecimentos", RAIZ)[0]["nome"] == "Antes"
+
+
+def test_atualizar_estabelecimento_inexistente_ou_de_outra_raiz(svc):
+    cab = ["cnpj", "nome", "tipo", "vende"]
+    svc.importar("estabelecimentos", cab, [{"cnpj": LOJA1, "nome": "Antes", "tipo": "loja", "vende": "S"}], "a.csv", RAIZ)
+    erros = svc.atualizar_estabelecimento("87654321", LOJA1, {"nome": "x", "tipo": "loja", "vende": "S"})
+    assert erros and "outra raiz" in erros[0].mensagem
+    with pytest.raises(LookupError):
+        svc.atualizar_estabelecimento(RAIZ, LOJA2, {"nome": "x", "tipo": "loja", "vende": "S"})

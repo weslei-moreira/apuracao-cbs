@@ -115,6 +115,24 @@ class ServicoImportacao:
             for l in linhas
         ]
 
+    def atualizar_estabelecimento(self, raiz: str, cnpj: str, dados: dict[str, str]) -> list[ErroImportacao]:
+        """Edita o cadastro de um estabelecimento já importado. Devolve os erros (e não grava) se houver."""
+        d = DATASETS["estabelecimentos"]
+        linha = {"cnpj": cnpj, **{k: dados.get(k, "") for k in d.nomes if k != "cnpj"}}
+        validas, erros = validar(d, [linha], raiz)
+        if erros:
+            return erros
+        v = validas[0]
+        with closing(self._banco.conectar()) as con, con:
+            cur = con.execute(
+                "UPDATE imp_estabelecimentos SET nome = ?, tipo = ?, vende = ?, enquadramento_imunidade = ?, ativo = ?"
+                " WHERE raiz = ? AND cnpj = ?",
+                (v["nome"], v["tipo"], v["vende"], v["enquadramento_imunidade"], v["ativo"], raiz, cnpj),
+            )
+            if cur.rowcount == 0:
+                raise LookupError("Estabelecimento não encontrado nesta raiz.")
+        return []
+
     # ---- gravação ---------------------------------------------------------------
     def importar(
         self, dataset: str, cabecalho: list[str], linhas: list[dict[str, str]],
