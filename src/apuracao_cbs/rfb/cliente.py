@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -22,6 +23,8 @@ from apuracao_cbs.rfb.token import GerenteToken
 # O httpx registra a URL completa em INFO, inclusive a urlAssinada (segredo temporário).
 for _nome in ("httpx", "httpcore"):
     logging.getLogger(_nome).setLevel(logging.WARNING)
+
+LIMITE_BYTES = 100 * 1024 * 1024  # arquivo maior que isto é recusado
 
 ApiConsulta = Literal["debitos", "creditos", "pagamentos", "recolhimentos"]
 
@@ -91,14 +94,34 @@ class ClienteReceita:
         corpo = self._json(resposta)
         return LinkDownload(self._campo(resposta, "urlAssinada"), corpo.get("urlAssinadaExpiraEm"))
 
+    def baixar_bruto(self, link: LinkDownload, limite: int = LIMITE_BYTES) -> bytes:
+        """GET direto na URL assinada (sem Authorization), devolvendo os bytes como vieram."""
+        try:
+            with self._http.stream("GET", link.url_assinada) as resposta:
+                if resposta.status_code in (403, 404):
+                    raise ArquivoIndisponivel("O arquivo de retorno expirou ou não está mais disponível.")
+                if resposta.status_code != 200:
+                    raise RespostaInesperada(f"Falha ao baixar o arquivo (HTTP {resposta.status_code}).")
+                partes: list[bytes] = []
+                total = 0
+                for pedaco in resposta.iter_bytes():
+                    total += len(pedaco)
+                    if total > limite:
+                        raise RespostaInesperada("O arquivo de retorno é maior que o limite aceito.")
+                    partes.append(pedaco)
+                return b"".join(partes)
+        except httpx.HTTPError:
+            # A mensagem original pode conter a URL assinada: não propagar.
+            raise ErroApuracao("Falha de comunicação com a Receita. Verifique a internet e tente de novo.") from None
+
     def baixar_arquivo(self, link: LinkDownload) -> dict:
-        # GET direto na URL assinada: sem Authorization e sem cabeçalhos extras.
-        resposta = self._enviar("GET", link.url_assinada)
-        if resposta.status_code in (403, 404):
-            raise ArquivoIndisponivel("O arquivo de retorno expirou ou não está mais disponível.")
-        if resposta.status_code != 200:
-            raise RespostaInesperada(f"Falha ao baixar o arquivo (HTTP {resposta.status_code}).")
-        return self._json(resposta)
+        try:
+            corpo = json.loads(self.baixar_bruto(link))
+        except ValueError:
+            raise RespostaInesperada("A Receita devolveu um arquivo que não é JSON.") from None
+        if not isinstance(corpo, dict):
+            raise RespostaInesperada("A Receita devolveu um JSON em formato inesperado.")
+        return corpo
 
     # ------------------------------------------------------------------
     def _enviar(self, metodo: str, url: str, **opcoes) -> httpx.Response:

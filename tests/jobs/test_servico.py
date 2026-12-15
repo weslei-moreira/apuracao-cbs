@@ -9,7 +9,9 @@ from apuracao_cbs.dados.banco import Banco
 from apuracao_cbs.dados.solicitacoes import RepositorioSolicitacoes
 from apuracao_cbs.jobs.servico import ServicoConsultas
 from apuracao_cbs.rfb.cliente import ClienteReceita
-from apuracao_cbs.rfb.erros import CotaExcedida
+import httpx
+
+from apuracao_cbs.rfb.erros import CotaExcedida, CredenciaisRecusadas, ErroApuracao, LimiteToken
 from apuracao_cbs.rfb.token import GerenteToken
 from falso.exemplos import debito_valido
 
@@ -161,3 +163,130 @@ def test_avisos_de_rotina(servico, receita, relogio):
     assert "debitos" not in servico.avisos_de_rotina()
     relogio.agora += timedelta(days=1)
     assert servico.avisos_de_rotina()["debitos"] == 8
+
+
+def montar(tmp_path, receita, relogio, handler=None, cred=CRED):
+    config = Configuracao(ambiente=Ambiente.PRODUCAO_RESTRITA, cnpj_base="12345678")
+    transporte = httpx.MockTransport(handler) if handler else receita.transporte()
+    cliente = ClienteReceita(config, GerenteToken(cred, transporte), transporte)
+    repo = RepositorioSolicitacoes(Banco(tmp_path / "dados.db"))
+    return ServicoConsultas(config, cliente, repo, ArmazemArquivos(tmp_path), relogio)
+
+
+def test_abrir_concorrente_gasta_no_maximo_4(servico, receita):
+    from concurrent.futures import ThreadPoolExecutor
+
+    receita.limite_diario = 100
+
+    def tentar(_):
+        try:
+            servico.abrir("debitos")
+            return True
+        except CotaExcedida:
+            return False
+
+    with ThreadPoolExecutor(8) as pool:
+        resultados = list(pool.map(tentar, range(8)))
+    assert sum(resultados) == 4
+    assert receita.consultas_por_api["debitos"] == 4
+
+
+def test_falha_de_rede_deixa_reserva_incerta_e_conta(tmp_path, receita, relogio):
+    def handler(req):
+        if "/debitos/" in req.url.path:
+            raise httpx.ConnectError("sem resposta")
+        return receita._tratar(req)
+
+    svc = montar(tmp_path, receita, relogio, handler)
+    with pytest.raises(ErroApuracao):
+        svc.abrir("debitos")
+    assert svc.cota("debitos").usadas == 1
+    assert svc.recentes()[0].situacao == "INCERTA"
+    assert svc.atualizar_pendentes() == []
+
+
+def test_credencial_recusada_libera_a_reserva(tmp_path, receita, relogio):
+    svc = montar(tmp_path, receita, relogio, cred=Credenciais("id-teste", "errado"))
+    with pytest.raises(CredenciaisRecusadas):
+        svc.abrir("debitos")
+    assert svc.cota("debitos").usadas == 0 and svc.recentes() == []
+
+
+def test_limite_de_token_nao_esgota_a_cota_do_dia(tmp_path, receita, relogio):
+    svc = montar(tmp_path, receita, relogio, lambda req: httpx.Response(429, json={}))
+    with pytest.raises(LimiteToken):
+        svc.abrir("debitos")
+    cota = svc.cota("debitos")
+    assert (cota.usadas, cota.restantes, cota.esgotada) == (0, 4, False)
+
+
+def test_download_que_falha_e_refeito(tmp_path, receita, relogio):
+    falhas = {"restantes": 1}
+
+    def handler(req):
+        if req.url.host == "storage.falso" and falhas["restantes"]:
+            falhas["restantes"] -= 1
+            return httpx.Response(500)
+        return receita._tratar(req)
+
+    svc = montar(tmp_path, receita, relogio, handler)
+    s = svc.abrir("debitos")
+    receita.concluir(s.tiquete, debito_valido(s.tiquete))
+    svc.atualizar_pendentes()
+    assert svc.recentes()[0].arquivo is None
+    svc.atualizar_pendentes()
+    assert svc.recentes()[0].arquivo is not None
+
+
+def test_uma_falha_nao_trava_as_outras(tmp_path, receita, relogio):
+    def handler(req):
+        if req.url.host == "storage.falso" and req.url.path.endswith("TQ-00000001"):
+            return httpx.Response(500)
+        return receita._tratar(req)
+
+    svc = montar(tmp_path, receita, relogio, handler)
+    a = svc.abrir("debitos")
+    b = svc.abrir("creditos")
+    for s in (a, b):
+        receita.concluir(s.tiquete, debito_valido(s.tiquete))
+    svc.atualizar_pendentes()
+    por_tiquete = {s.tiquete: s for s in svc.recentes()}
+    assert por_tiquete[a.tiquete].arquivo is None and por_tiquete[b.tiquete].arquivo is not None
+
+
+def test_arquivo_e_gravado_byte_a_byte(servico, receita, tmp_path):
+    s = servico.abrir("debitos")
+    bruto = b'{"ni": "12345678", "valor": 10.50}'
+    receita.situacoes[s.tiquete] = "CONCLUIDA"
+    receita.arquivos_brutos[s.tiquete] = bruto
+    atualizada = servico.atualizar(s.id)
+    assert (tmp_path / atualizada.arquivo).read_bytes() == bruto
+
+
+def test_json_que_nao_e_objeto_e_guardado_com_aviso(servico, receita, tmp_path):
+    s = servico.abrir("debitos")
+    receita.situacoes[s.tiquete] = "CONCLUIDA"
+    receita.arquivos_brutos[s.tiquete] = b"[1, 2]"
+    atualizada = servico.atualizar(s.id)
+    assert atualizada.arquivo and "objeto" in atualizada.avisos
+
+
+def test_mensagens_de_validacao_sao_truncadas(servico, receita):
+    s = servico.abrir("debitos")
+    conteudo = debito_valido(s.tiquete)
+    conteudo["ni"] = "x" * 5000
+    receita.concluir(s.tiquete, conteudo)
+    atualizada = servico.atualizar(s.id)
+    assert atualizada.avisos
+    assert all(len(linha) <= 200 for linha in atualizada.avisos.splitlines())
+
+
+def test_cota_usa_o_dia_de_brasilia_com_relogio_em_utc(tmp_path, receita):
+    utc = timezone.utc
+    agora = {"t": datetime(2026, 12, 16, 2, 30, tzinfo=utc)}  # 23:30 de 15/12 em Brasília
+    svc = montar(tmp_path, receita, lambda: agora["t"])
+    svc.abrir("debitos")
+    agora["t"] = datetime(2026, 12, 16, 3, 30, tzinfo=utc)  # 00:30 de 16/12 em Brasília
+    assert svc.cota("debitos").restantes == 4
+    agora["t"] = datetime(2026, 12, 16, 2, 45, tzinfo=utc)
+    assert svc.cota("debitos").restantes == 3

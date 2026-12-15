@@ -58,7 +58,7 @@ def test_pendentes_e_atualizar(repo):
     b = repo.criar("creditos", AMB, CNPJ, "TQ-2", momento())
     repo.atualizar(b.id, situacao="EM_PROCESSAMENTO")
     c = repo.criar("pagamentos", AMB, CNPJ, "TQ-3", momento())
-    repo.atualizar(c.id, situacao="CONCLUIDA")
+    repo.atualizar(c.id, situacao="CONCLUIDA", arquivo="arquivos/pagamentos/TQ-3.json")
     assert {s.tiquete for s in repo.pendentes(AMB, CNPJ)} == {"TQ-1", "TQ-2"}
     assert repo.atualizar(a.id, situacao="ERRO", codigo_erro="X", mensagem_erro="falhou").codigo_erro == "X"
 
@@ -91,3 +91,46 @@ def test_banco_persiste_entre_conexoes(tmp_path):
     RepositorioSolicitacoes(Banco(caminho)).criar("debitos", AMB, CNPJ, "TQ-1", momento())
     novo = RepositorioSolicitacoes(Banco(caminho))
     assert [s.tiquete for s in novo.listar(AMB, CNPJ)] == ["TQ-1"]
+
+
+def test_reservar_respeita_o_limite_com_threads(repo):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(8) as pool:
+        resultados = list(pool.map(lambda _: repo.reservar("debitos", AMB, CNPJ, momento(), 4), range(8)))
+    assert sum(r is not None for r in resultados) == 4
+    assert repo.contar_do_dia("debitos", AMB, CNPJ, date(2026, 12, 15)) == 4
+
+
+def test_reservar_nao_passa_se_esgotada(repo):
+    repo.marcar_esgotada("debitos", AMB, CNPJ, date(2026, 12, 15))
+    assert repo.reservar("debitos", AMB, CNPJ, momento(), 4) is None
+
+
+def test_confirmar_liberar_e_incerta(repo):
+    a = repo.reservar("debitos", AMB, CNPJ, momento(), 4)
+    assert a.situacao == "RESERVADA"
+    confirmada = repo.confirmar_reserva(a.id, "TQ-9")
+    assert (confirmada.tiquete, confirmada.situacao) == ("TQ-9", "PENDENTE")
+    b = repo.reservar("debitos", AMB, CNPJ, momento(), 4)
+    repo.liberar(b.id)
+    assert repo.obter(b.id) is None
+    c = repo.reservar("debitos", AMB, CNPJ, momento(), 4)
+    incerta = repo.marcar_incerta(c.id, "sem resposta")
+    assert incerta.situacao == "INCERTA" and "sem resposta" in incerta.avisos
+    assert repo.contar_do_dia("debitos", AMB, CNPJ, date(2026, 12, 15)) == 2  # confirmada + incerta
+    assert repo.pendentes(AMB, CNPJ)[0].tiquete == "TQ-9" and len(repo.pendentes(AMB, CNPJ)) == 1
+
+
+def test_liberar_so_apaga_reservas(repo):
+    s = repo.criar("debitos", AMB, CNPJ, "TQ-1", momento())
+    repo.liberar(s.id)
+    assert repo.obter(s.id) is not None
+
+
+def test_concluida_sem_arquivo_volta_a_ser_pendente(repo):
+    s = repo.criar("debitos", AMB, CNPJ, "TQ-1", momento())
+    repo.atualizar(s.id, situacao="CONCLUIDA")
+    assert [x.id for x in repo.pendentes(AMB, CNPJ)] == [s.id]
+    repo.atualizar(s.id, avisos="arquivo_expirado: venceu")
+    assert repo.pendentes(AMB, CNPJ) == []

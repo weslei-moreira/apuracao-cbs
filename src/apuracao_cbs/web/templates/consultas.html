@@ -38,11 +38,11 @@
 
 <div class="cotas">
 {% for api, rotulo, cota in cotas %}
-  <form class="cota" method="post" action="/consultas/{{ api }}" onsubmit="return confirm('Isto gasta uma das {{ cota.limite }} consultas de hoje de {{ rotulo }}. Continuar?');">
+  <form class="cota" method="post" action="/consultas/{{ api }}" onsubmit="this.querySelector('button').disabled = true;">
     <strong>{{ rotulo }}</strong><br>
     <small>Restam {{ cota.restantes }} de {{ cota.limite }} hoje{% if cota.esgotada %} (esgotada pela Receita){% endif %}</small><br>
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="confirmar" value="sim">
+    <label><small><input type="checkbox" name="confirmar" value="sim" required {% if cota.restantes == 0 %}disabled{% endif %}> Confirmo gastar 1 consulta de {{ rotulo }} hoje</small></label><br>
     <button type="submit" {% if cota.restantes == 0 %}disabled{% endif %}>Consultar</button>
   </form>
 {% endfor %}

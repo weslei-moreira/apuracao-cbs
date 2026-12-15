@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import re
+import threading
 from typing import Literal
 from urllib.parse import parse_qs
 
@@ -41,6 +42,8 @@ class ReceitaFalsa:
         self.consultas_por_api: dict[str, int] = {}
         self.situacoes: dict[str, str] = {}
         self.arquivos: dict[str, dict] = {}
+        self.arquivos_brutos: dict[str, bytes] = {}
+        self._trava = threading.Lock()
         self.requisicoes: list[httpx.Request] = []
         self._tokens: set[str] = set()
         self._sequencia = 0
@@ -94,8 +97,9 @@ class ReceitaFalsa:
                 400,
                 {"error": "invalid_client", "error_description": "Invalid client authentication"},
             )
-        self.tokens_emitidos += 1
-        token = f"tok-{self.tokens_emitidos}"
+        with self._trava:
+            self.tokens_emitidos += 1
+            token = f"tok-{self.tokens_emitidos}"
         self._tokens.add(token)
         return _json(200, {"access_token": token, "token_type": "Bearer", "expires_in": self.expires_in})
 
@@ -104,6 +108,10 @@ class ReceitaFalsa:
         return auth.startswith("Bearer ") and auth[7:] in self._tokens
 
     def _abrir(self, api: str, cnpj: str) -> httpx.Response:
+        with self._trava:
+            return self._abrir_travado(api, cnpj)
+
+    def _abrir_travado(self, api: str, cnpj: str) -> httpx.Response:
         if len(cnpj) != 8 or not cnpj.isdigit():
             return _json(400, {"codigoErro": "CNPJ_INVALIDO", "mensagemErro": "CNPJ base deve ter 8 dígitos"})
         self.consultas_por_api[api] = self.consultas_por_api.get(api, 0) + 1
@@ -139,6 +147,8 @@ class ReceitaFalsa:
     def _arquivo(self, req: httpx.Request, tiquete: str) -> httpx.Response:
         if "authorization" in req.headers:
             return _json(400, {"codigoErro": "AUTHORIZATION_NAO_PERMITIDO"})
+        if tiquete in self.arquivos_brutos:
+            return httpx.Response(200, content=self.arquivos_brutos[tiquete], headers={"content-type": "application/json"})
         if tiquete not in self.arquivos:
             return _json(404, {"codigoErro": "ARQUIVO_INDISPONIVEL"})
         return _json(200, self.arquivos[tiquete])

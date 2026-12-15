@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -69,6 +70,67 @@ class RepositorioSolicitacoes:
             ).fetchone()
         return _de_linha(linha)
 
+    def reservar(
+        self, api: str, ambiente: str, cnpj_base: str, momento: datetime, limite: int
+    ) -> Solicitacao | None:
+        """Reserva, de forma atômica, uma vaga da cota do dia. None se não houver vaga."""
+        dia = dia_de(momento).isoformat()
+        con = self._banco.conectar()
+        con.isolation_level = None  # transação manual
+        try:
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                esgotada = con.execute(
+                    "SELECT 1 FROM esgotadas WHERE api = ? AND ambiente = ? AND cnpj_base = ? AND dia = ?",
+                    (api, ambiente, cnpj_base, dia),
+                ).fetchone()
+                usadas = con.execute(
+                    "SELECT COUNT(*) FROM solicitacoes WHERE api = ? AND ambiente = ? AND cnpj_base = ? AND dia = ?",
+                    (api, ambiente, cnpj_base, dia),
+                ).fetchone()[0]
+                if esgotada or usadas >= limite:
+                    con.execute("ROLLBACK")
+                    return None
+                tiquete = f"RESERVA-{uuid.uuid4().hex}"
+                con.execute(
+                    "INSERT INTO solicitacoes (api, ambiente, cnpj_base, tiquete, aberta_em, dia, situacao)"
+                    " VALUES (?, ?, ?, ?, ?, ?, 'RESERVADA')",
+                    (api, ambiente, cnpj_base, tiquete, _utc(momento), dia),
+                )
+                linha = con.execute(
+                    "SELECT * FROM solicitacoes WHERE ambiente = ? AND tiquete = ?", (ambiente, tiquete)
+                ).fetchone()
+                con.execute("COMMIT")
+            except BaseException:
+                if con.in_transaction:
+                    con.execute("ROLLBACK")
+                raise
+        finally:
+            con.close()
+        return _de_linha(linha)
+
+    def confirmar_reserva(self, id: int, tiquete: str) -> Solicitacao:
+        with closing(self._banco.conectar()) as con, con:
+            con.execute(
+                "UPDATE solicitacoes SET tiquete = ?, situacao = 'PENDENTE' WHERE id = ? AND situacao = 'RESERVADA'",
+                (tiquete, id),
+            )
+        return self.obter(id)  # type: ignore[return-value]
+
+    def liberar(self, id: int) -> None:
+        """Desfaz uma reserva (consulta que a Receita não aceitou). Só apaga reservas."""
+        with closing(self._banco.conectar()) as con, con:
+            con.execute("DELETE FROM solicitacoes WHERE id = ? AND situacao = 'RESERVADA'", (id,))
+
+    def marcar_incerta(self, id: int, aviso: str) -> Solicitacao:
+        """A Receita pode ter aceitado a consulta sem que a resposta chegasse: a vaga continua gasta."""
+        with closing(self._banco.conectar()) as con, con:
+            con.execute(
+                "UPDATE solicitacoes SET situacao = 'INCERTA', avisos = ? WHERE id = ? AND situacao = 'RESERVADA'",
+                (aviso, id),
+            )
+        return self.obter(id)  # type: ignore[return-value]
+
     def obter(self, id: int) -> Solicitacao | None:
         with closing(self._banco.conectar()) as con:
             linha = con.execute("SELECT * FROM solicitacoes WHERE id = ?", (id,)).fetchone()
@@ -89,7 +151,10 @@ class RepositorioSolicitacoes:
         with closing(self._banco.conectar()) as con:
             linhas = con.execute(
                 "SELECT * FROM solicitacoes WHERE ambiente = ? AND cnpj_base = ?"
-                " AND situacao IN ('PENDENTE', 'EM_PROCESSAMENTO') ORDER BY id",
+                " AND (situacao IN ('PENDENTE', 'EM_PROCESSAMENTO')"
+                "      OR (situacao = 'CONCLUIDA' AND arquivo IS NULL"
+                "          AND COALESCE(avisos, '') NOT LIKE '%arquivo_expirado%'))"
+                " ORDER BY id",
                 (ambiente, cnpj_base),
             ).fetchall()
         return [_de_linha(l) for l in linhas]

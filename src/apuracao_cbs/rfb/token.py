@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import threading
 import time
 from collections.abc import Callable
 
@@ -10,10 +11,10 @@ import httpx
 
 from apuracao_cbs.config.cofre import Credenciais
 from apuracao_cbs.rfb.erros import (
-    CotaExcedida,
     CredenciaisAusentes,
     CredenciaisRecusadas,
     ErroApuracao,
+    LimiteToken,
     RespostaInesperada,
 )
 
@@ -37,6 +38,7 @@ class GerenteToken:
         self._token: str | None = None
         self._vence_em = 0.0
         self._emissoes: list[float] = []
+        self._trava = threading.Lock()
         self._modo: str | None = None  # "basic" ou "corpo", descoberto na primeira emissão
 
     @property
@@ -45,6 +47,10 @@ class GerenteToken:
         return self._modo
 
     def obter(self, forcar: bool = False) -> str:
+        with self._trava:
+            return self._obter(forcar)
+
+    def _obter(self, forcar: bool) -> str:
         if not self._cred.client_id.strip() or not self._cred.client_secret.strip():
             raise CredenciaisAusentes("Informe o ID e o Secret da credencial da Receita.")
         agora = self._relogio()
@@ -52,7 +58,7 @@ class GerenteToken:
             return self._token
         self._emissoes = [t for t in self._emissoes if agora - t < JANELA]
         if len(self._emissoes) >= MAX_EMISSOES_NA_JANELA:
-            raise CotaExcedida(
+            raise LimiteToken(
                 "A Receita permite 2 tokens por hora. Aguarde antes de pedir outro."
             )
         # Cada chamada que chega à rede conta, mesmo se falhar: evita martelar a Receita.
@@ -73,7 +79,7 @@ class GerenteToken:
                 break
         assert resposta is not None
         if resposta.status_code == 429:
-            raise CotaExcedida("A Receita recusou o pedido de token por excesso de chamadas.")
+            raise LimiteToken("A Receita recusou o pedido de token por excesso de chamadas.")
         if resposta.status_code != 200:
             if self._recusa_de_cliente(resposta):
                 raise CredenciaisRecusadas("A Receita recusou o ID e o Secret informados.")

@@ -25,10 +25,10 @@ from apuracao_cbs.config.configuracao import (
 from apuracao_cbs.rfb.cliente import ClienteReceita
 from apuracao_cbs.web.consultas import registrar_consultas
 from apuracao_cbs.rfb.erros import (
-    CotaExcedida,
     CredenciaisAusentes,
     CredenciaisRecusadas,
     ErroApuracao,
+    LimiteToken,
 )
 
 FabricaCliente = Callable[[Configuracao, Credenciais], ClienteReceita]
@@ -136,7 +136,7 @@ def criar_app(
             mensagem = "Informe o ID e o Secret da credencial."
         except CredenciaisRecusadas:
             mensagem = "A Receita recusou o ID e o Secret informados. Confira a credencial e o ambiente."
-        except CotaExcedida:
+        except LimiteToken:
             mensagem = "Limite da Receita atingido (2 tokens por hora). Aguarde e tente de novo."
         except ErroApuracao:
             mensagem = "Não foi possível falar com a Receita agora. Verifique a internet e tente de novo."

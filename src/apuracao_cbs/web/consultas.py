@@ -8,7 +8,6 @@ from pathlib import Path
 
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from urllib.parse import quote
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from apuracao_cbs.config.cofre import Cofre, Credenciais
@@ -23,6 +22,7 @@ from apuracao_cbs.rfb.erros import (
     CredenciaisAusentes,
     CredenciaisRecusadas,
     ErroApuracao,
+    LimiteToken,
 )
 
 ROTULOS = {
@@ -38,7 +38,17 @@ _jinja = Environment(
 )
 
 
+MENSAGENS_DE_ERRO = {
+    "rede": (
+        "Não foi possível confirmar se a Receita aceitou a consulta. A vaga de hoje ficou "
+        "contada como INCERTA: confira no portal antes de tentar de novo."
+    ),
+}
+
+
 def _mensagem(erro: ErroApuracao) -> str:
+    if isinstance(erro, LimiteToken):
+        return "Limite da Receita atingido (2 tokens por hora). Aguarde e tente de novo; a cota de consultas não foi gasta."
     if isinstance(erro, CotaExcedida):
         return "A cota de hoje desta consulta acabou (4 por dia, por API). Ela zera à meia-noite."
     if isinstance(erro, (CredenciaisAusentes, CredenciaisRecusadas)):
@@ -90,11 +100,16 @@ def registrar_consultas(
         return HTMLResponse(html, status_code=status)
 
     @app.get("/consultas", response_class=HTMLResponse)
-    def ver_consultas(aberta: str = ""):
-        if aberta:
-            return pagina(
-                sucesso=f"Consulta aberta. Tíquete {aberta[:60]}. A Receita pode levar até 4 horas."
-            )
+    def ver_consultas(aberta: str = "", erro: str = ""):
+        if erro in MENSAGENS_DE_ERRO:
+            return pagina(erro=MENSAGENS_DE_ERRO[erro])
+        svc = servico()
+        if aberta.isdigit() and svc is not None:
+            solicitacao = svc.obter(int(aberta))
+            if solicitacao is not None:
+                return pagina(
+                    sucesso=f"Consulta aberta. Tíquete {solicitacao.tiquete}. A Receita pode levar até 4 horas."
+                )
         return pagina()
 
     @app.post("/consultas/atualizar")
@@ -103,11 +118,13 @@ def registrar_consultas(
         svc = servico()
         if svc is None:
             return JSONResponse({"ok": False, "mensagem": "Configure a conexão antes."})
+        antes = {s.id: (s.situacao, s.arquivo) for s in svc.pendentes()}
         try:
-            atualizadas = svc.atualizar_pendentes()
+            depois = svc.atualizar_pendentes()
         except ErroApuracao as erro:
             return JSONResponse({"ok": False, "mensagem": _mensagem(erro)})
-        return JSONResponse({"ok": True, "atualizadas": len(atualizadas)})
+        mudaram = sum(1 for s in depois if antes.get(s.id) != (s.situacao, s.arquivo))
+        return JSONResponse({"ok": True, "atualizadas": mudaram})
 
     @app.post("/consultas/{api}", response_class=HTMLResponse)
     def abrir(request: Request, api: str, confirmar: str = Form(""), csrf_token: str = Form("")):
@@ -123,7 +140,12 @@ def registrar_consultas(
             solicitacao = svc.abrir(api)
         except CotaExcedida as erro:
             return pagina(409, erro=_mensagem(erro))
-        except ErroApuracao as erro:
+        except LimiteToken as erro:
+            return pagina(429, erro=_mensagem(erro))
+        except (CredenciaisAusentes, CredenciaisRecusadas) as erro:
             return pagina(502, erro=_mensagem(erro))
-        # Redireciona (POST/Redirect/GET): recarregar a página não gasta outra consulta.
-        return RedirectResponse(f"/consultas?aberta={quote(solicitacao.tiquete)}", status_code=303)
+        except ErroApuracao:
+            # Resultado incerto: redireciona (POST/Redirect/GET) para o F5 não reenviar o POST.
+            return RedirectResponse("/consultas?erro=rede", status_code=303)
+        # Redireciona: recarregar a página não gasta outra consulta.
+        return RedirectResponse(f"/consultas?aberta={solicitacao.id}", status_code=303)

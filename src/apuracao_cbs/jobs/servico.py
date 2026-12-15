@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -10,13 +11,25 @@ from apuracao_cbs.config.configuracao import Configuracao
 from apuracao_cbs.dados.arquivos import ArmazemArquivos
 from apuracao_cbs.dados.solicitacoes import RepositorioSolicitacoes, Solicitacao, dia_de
 from apuracao_cbs.rfb.cliente import ClienteReceita, Situacao
-from apuracao_cbs.rfb.erros import ArquivoIndisponivel, CotaExcedida
+from apuracao_cbs.rfb.erros import (
+    ArquivoIndisponivel,
+    CotaExcedida,
+    CredenciaisAusentes,
+    CredenciaisRecusadas,
+    ErroApuracao,
+    LimiteToken,
+)
 from apuracao_cbs.rfb.schemas import validar_retorno
 
 LIMITE_DIARIO = 4
 DIAS_DE_ROTINA = 7
 APIS_DE_CONSULTA = ("debitos", "creditos", "pagamentos", "recolhimentos")
 MAX_AVISOS = 5
+TAMANHO_AVISO = 200
+AVISO_INCERTA = (
+    "A Receita pode ter aceitado esta consulta, mas a resposta não chegou. "
+    "Confira no portal antes de tentar de novo; a vaga de hoje continua contada."
+)
 
 
 @dataclass(frozen=True)
@@ -56,14 +69,25 @@ class ServicoConsultas:
 
     def abrir(self, api: str) -> Solicitacao:
         ambiente, cnpj = self._chave
-        if self.cota(api).restantes == 0:
+        agora = self._relogio()
+        # A vaga é reservada de forma atômica ANTES de falar com a Receita: duas
+        # requisições simultâneas nunca gastam mais que o limite do dia.
+        reserva = self._repo.reservar(api, ambiente, cnpj, agora, LIMITE_DIARIO)
+        if reserva is None:
             raise CotaExcedida("A cota de hoje desta consulta acabou. Ela zera à meia-noite.")
         try:
             tiquete = self._cliente.abrir_consulta(api)  # type: ignore[arg-type]
         except CotaExcedida:
-            self._repo.marcar_esgotada(api, ambiente, cnpj, dia_de(self._relogio()))
+            self._repo.liberar(reserva.id)
+            self._repo.marcar_esgotada(api, ambiente, cnpj, dia_de(agora))
             raise
-        return self._repo.criar(api, ambiente, cnpj, tiquete, self._relogio())
+        except (CredenciaisAusentes, CredenciaisRecusadas, LimiteToken):
+            self._repo.liberar(reserva.id)  # a Receita nem chegou a ver o pedido
+            raise
+        except Exception:
+            self._repo.marcar_incerta(reserva.id, AVISO_INCERTA)
+            raise
+        return self._repo.confirmar_reserva(reserva.id, tiquete)
 
     def atualizar(self, id: int) -> Solicitacao:
         solicitacao = self._repo.obter(id)
@@ -82,9 +106,29 @@ class ServicoConsultas:
             solicitacao = self._baixar(solicitacao)
         return solicitacao
 
-    def atualizar_pendentes(self) -> list[Solicitacao]:
+    def pendentes(self) -> list[Solicitacao]:
         ambiente, cnpj = self._chave
-        return [self.atualizar(s.id) for s in self._repo.pendentes(ambiente, cnpj)]
+        return self._repo.pendentes(ambiente, cnpj)
+
+    def obter(self, id: int) -> Solicitacao | None:
+        solicitacao = self._repo.obter(id)
+        if solicitacao and (solicitacao.ambiente, solicitacao.cnpj_base) == self._chave:
+            return solicitacao
+        return None
+
+    def atualizar_pendentes(self) -> list[Solicitacao]:
+        """Atualiza todas as pendentes; a falha de uma não impede as outras."""
+        resultado = []
+        for pendente in self.pendentes():
+            try:
+                resultado.append(self.atualizar(pendente.id))
+            except (ErroApuracao, ValueError, OSError):
+                resultado.append(
+                    self._repo.atualizar(
+                        pendente.id, avisos="Falha ao consultar ou baixar; nova tentativa na próxima atualização."
+                    )
+                )
+        return resultado
 
     def recentes(self, limite: int = 50) -> list[Solicitacao]:
         ambiente, cnpj = self._chave
@@ -105,7 +149,7 @@ class ServicoConsultas:
     # ------------------------------------------------------------------
     @staticmethod
     def _encerrada(s: Solicitacao) -> bool:
-        if s.situacao in ("ERRO", "EXPIRADA"):
+        if s.situacao in ("ERRO", "EXPIRADA", "RESERVADA", "INCERTA"):
             return True
         if s.situacao == "CONCLUIDA":
             return s.arquivo is not None or "arquivo_expirado" in (s.avisos or "")
@@ -114,12 +158,22 @@ class ServicoConsultas:
     def _baixar(self, s: Solicitacao) -> Solicitacao:
         try:
             link = self._cliente.link_download(s.tiquete)
-            conteudo = self._cliente.baixar_arquivo(link)
+            bruto = self._cliente.baixar_bruto(link)
         except ArquivoIndisponivel:
             return self._repo.atualizar(
                 s.id, avisos="arquivo_expirado: o link de download venceu (48 h); abra nova consulta."
             )
-        caminho = self._armazem.gravar(s.api, s.tiquete, conteudo)
-        erros = validar_retorno(s.api, conteudo)
-        avisos = "\n".join(erros[:MAX_AVISOS]) if erros else None
+        caminho = self._armazem.gravar_bruto(s.api, s.tiquete, bruto)
+        erros = self._validar(s.api, bruto)
+        avisos = "\n".join(e[:TAMANHO_AVISO] for e in erros[:MAX_AVISOS]) if erros else None
         return self._repo.atualizar(s.id, arquivo=caminho, baixada_em=self._relogio(), avisos=avisos)
+
+    @staticmethod
+    def _validar(api: str, bruto: bytes) -> list[str]:
+        try:
+            conteudo = json.loads(bruto)
+        except ValueError:
+            return ["O arquivo não é um JSON válido."]
+        if not isinstance(conteudo, dict):
+            return ["O arquivo não é um objeto JSON."]
+        return validar_retorno(api, conteudo)

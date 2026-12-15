@@ -3,9 +3,9 @@ import pytest
 
 from apuracao_cbs.config.cofre import Credenciais
 from apuracao_cbs.rfb.erros import (
-    CotaExcedida,
     CredenciaisAusentes,
     CredenciaisRecusadas,
+    LimiteToken,
     RespostaInesperada,
 )
 from apuracao_cbs.rfb.token import GerenteToken
@@ -64,7 +64,7 @@ def test_terceiro_token_na_hora_levanta_cota(receita):
     g.obter(forcar=True)
     g.obter(forcar=True)
     antes = len(receita.requisicoes)
-    with pytest.raises(CotaExcedida):
+    with pytest.raises(LimiteToken):
         g.obter(forcar=True)
     assert len(receita.requisicoes) == antes  # sem chamar a rede
     relogio.agora += 3601
@@ -100,7 +100,7 @@ def test_tentativas_com_falha_tambem_contam_para_o_limite(receita):
         with pytest.raises(CredenciaisRecusadas):
             g.obter()
     antes = len(receita.requisicoes)
-    with pytest.raises(CotaExcedida):
+    with pytest.raises(LimiteToken):
         g.obter()
     assert len(receita.requisicoes) == antes
 
@@ -139,3 +139,25 @@ def test_modo_descoberto_fica_disponivel():
     assert g.modo is None
     g.obter()
     assert g.modo == "corpo"
+
+
+def test_429_do_servidor_de_token_vira_limite_token():
+    g = GerenteToken(CRED, httpx.MockTransport(lambda req: httpx.Response(429, json={})))
+    with pytest.raises(LimiteToken):
+        g.obter()
+
+
+def test_limite_de_token_nao_e_cota_de_consulta():
+    from apuracao_cbs.rfb.erros import CotaExcedida
+
+    assert not issubclass(LimiteToken, CotaExcedida)
+
+
+def test_obter_em_threads_emite_um_token_so():
+    from concurrent.futures import ThreadPoolExecutor
+
+    receita = ReceitaFalsa()
+    g = GerenteToken(CRED, receita.transporte())
+    with ThreadPoolExecutor(8) as pool:
+        tokens = list(pool.map(lambda _: g.obter(), range(8)))
+    assert len(set(tokens)) == 1 and receita.tokens_emitidos == 1

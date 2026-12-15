@@ -129,4 +129,53 @@ def test_abrir_redireciona_para_nao_repetir_o_post(ctx):
     cliente, token, _ = ctx
     configurar(cliente, token)
     r = cliente.post("/consultas/debitos", data={"csrf_token": token, "confirmar": "sim"}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].startswith("/consultas?aberta=TQ-")
+    assert r.status_code == 303 and r.headers["location"] == "/consultas?aberta=1"
+
+
+def test_confirmacao_e_uma_caixa_desmarcada(ctx):
+    cliente, token, _ = ctx
+    configurar(cliente, token)
+    html = cliente.get("/consultas").text
+    assert 'type="checkbox" name="confirmar"' in html
+    assert 'type="hidden" name="confirmar"' not in html
+
+
+def test_atualizar_sem_mudanca_conta_zero(ctx):
+    cliente, token, _ = ctx
+    configurar(cliente, token)
+    abrir(cliente, token)
+    assert cliente.post("/consultas/atualizar").json() == {"ok": True, "atualizadas": 0}
+
+
+def test_aberta_so_mostra_tiquete_existente(ctx):
+    cliente, token, _ = ctx
+    configurar(cliente, token)
+    assert "Consulta aberta" not in cliente.get("/consultas?aberta=abc").text
+    assert "Consulta aberta" not in cliente.get("/consultas?aberta=999").text
+    abrir(cliente, token)
+    assert "Consulta aberta. Tíquete TQ-00000001" in cliente.get("/consultas?aberta=1").text
+
+
+def test_falha_de_rede_redireciona_e_marca_incerta(tmp_path, receita):
+    import httpx
+
+    def handler(req):
+        if "/debitos/" in req.url.path:
+            raise httpx.ConnectError("sem resposta")
+        return receita._tratar(req)
+
+    cofre = CofreMemoria()
+
+    def fabrica(config, credenciais):
+        t = httpx.MockTransport(handler)
+        return ClienteReceita(config, GerenteToken(credenciais, t), t)
+
+    relogio = lambda: datetime(2026, 12, 15, 10, 0, tzinfo=BRASILIA)  # noqa: E731
+    app = criar_app(tmp_path, cofre, fabrica, relogio=relogio)
+    c = TestClient(app, base_url="http://127.0.0.1:8765")
+    c.headers["X-CSRF-Token"] = app.state.csrf_token
+    configurar(c, app.state.csrf_token)
+    r = c.post("/consultas/debitos", data={"csrf_token": app.state.csrf_token, "confirmar": "sim"}, follow_redirects=False)
+    assert r.status_code == 303
+    pagina = c.get(r.headers["location"]).text
+    assert "INCERTA" in pagina and "confira no portal" in pagina.lower()
