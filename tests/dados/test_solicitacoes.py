@@ -134,3 +134,41 @@ def test_concluida_sem_arquivo_volta_a_ser_pendente(repo):
     assert [x.id for x in repo.pendentes(AMB, CNPJ)] == [s.id]
     repo.atualizar(s.id, avisos="arquivo_expirado: venceu")
     assert repo.pendentes(AMB, CNPJ) == []
+
+
+def test_banco_antigo_sem_coluna_parametros_e_migrado(tmp_path):
+    import sqlite3
+
+    caminho = tmp_path / "antigo.db"
+    con = sqlite3.connect(caminho)
+    con.executescript(
+        """
+        CREATE TABLE solicitacoes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, api TEXT NOT NULL, ambiente TEXT NOT NULL,
+            cnpj_base TEXT NOT NULL, tiquete TEXT NOT NULL, aberta_em TEXT NOT NULL, dia TEXT NOT NULL,
+            situacao TEXT NOT NULL DEFAULT 'PENDENTE', codigo_erro TEXT, mensagem_erro TEXT,
+            arquivo TEXT, baixada_em TEXT, avisos TEXT, UNIQUE (ambiente, tiquete));
+        CREATE TABLE esgotadas (api TEXT NOT NULL, ambiente TEXT NOT NULL, cnpj_base TEXT NOT NULL,
+            dia TEXT NOT NULL, PRIMARY KEY (api, ambiente, cnpj_base, dia));
+        INSERT INTO solicitacoes (api, ambiente, cnpj_base, tiquete, aberta_em, dia)
+            VALUES ('debitos', 'prr-apuracao-cbs', '12345678', 'TQ-ANTIGO', '2026-12-15T13:00:00+00:00', '2026-12-15');
+        """
+    )
+    con.commit()
+    con.close()
+    repo = RepositorioSolicitacoes(Banco(caminho))
+    antiga = repo.listar(AMB, CNPJ)[0]
+    assert antiga.tiquete == "TQ-ANTIGO" and antiga.parametros is None
+    assert repo.criar("pcont", AMB, CNPJ, "TQ-NOVO", momento(), parametros='{"a": 1}').parametros == '{"a": 1}'
+
+
+def test_pendente_igual_considera_so_pedidos_em_andamento(repo):
+    assert not repo.pendente_igual("pcont", AMB, CNPJ, "P")
+    s = repo.criar("pcont", AMB, CNPJ, "TQ-1", momento(), parametros="P")
+    assert repo.pendente_igual("pcont", AMB, CNPJ, "P")
+    assert not repo.pendente_igual("pcont", AMB, CNPJ, "OUTRO")
+    assert not repo.pendente_igual("rad", AMB, CNPJ, "P")
+    repo.atualizar(s.id, situacao="CONCLUIDA", arquivo="arquivos/pcont/TQ-1.json")
+    assert not repo.pendente_igual("pcont", AMB, CNPJ, "P")
+    r = repo.reservar("pcont", AMB, CNPJ, momento(), 10_000, parametros="Q")
+    assert r.parametros == "Q" and repo.pendente_igual("pcont", AMB, CNPJ, "Q")

@@ -33,6 +33,7 @@ class Solicitacao:
     arquivo: str | None
     baixada_em: datetime | None
     avisos: str | None
+    parametros: str | None = None
 
 
 def _data(texto: str | None) -> datetime | None:
@@ -46,7 +47,7 @@ def _de_linha(linha) -> Solicitacao:
         aberta_em=_data(linha["aberta_em"]), situacao=linha["situacao"],
         codigo_erro=linha["codigo_erro"], mensagem_erro=linha["mensagem_erro"],
         arquivo=linha["arquivo"], baixada_em=_data(linha["baixada_em"]),
-        avisos=linha["avisos"],
+        avisos=linha["avisos"], parametros=linha["parametros"],
     )
 
 
@@ -58,12 +59,15 @@ class RepositorioSolicitacoes:
     def __init__(self, banco: Banco) -> None:
         self._banco = banco
 
-    def criar(self, api: str, ambiente: str, cnpj_base: str, tiquete: str, aberta_em: datetime) -> Solicitacao:
+    def criar(
+        self, api: str, ambiente: str, cnpj_base: str, tiquete: str, aberta_em: datetime,
+        parametros: str | None = None,
+    ) -> Solicitacao:
         with closing(self._banco.conectar()) as con, con:
             con.execute(
-                "INSERT OR IGNORE INTO solicitacoes (api, ambiente, cnpj_base, tiquete, aberta_em, dia)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (api, ambiente, cnpj_base, tiquete, _utc(aberta_em), dia_de(aberta_em).isoformat()),
+                "INSERT OR IGNORE INTO solicitacoes (api, ambiente, cnpj_base, tiquete, aberta_em, dia, parametros)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (api, ambiente, cnpj_base, tiquete, _utc(aberta_em), dia_de(aberta_em).isoformat(), parametros),
             )
             linha = con.execute(
                 "SELECT * FROM solicitacoes WHERE ambiente = ? AND tiquete = ?", (ambiente, tiquete)
@@ -71,7 +75,8 @@ class RepositorioSolicitacoes:
         return _de_linha(linha)
 
     def reservar(
-        self, api: str, ambiente: str, cnpj_base: str, momento: datetime, limite: int
+        self, api: str, ambiente: str, cnpj_base: str, momento: datetime, limite: int,
+        parametros: str | None = None,
     ) -> Solicitacao | None:
         """Reserva, de forma atômica, uma vaga da cota do dia. None se não houver vaga."""
         dia = dia_de(momento).isoformat()
@@ -93,9 +98,9 @@ class RepositorioSolicitacoes:
                     return None
                 tiquete = f"RESERVA-{uuid.uuid4().hex}"
                 con.execute(
-                    "INSERT INTO solicitacoes (api, ambiente, cnpj_base, tiquete, aberta_em, dia, situacao)"
-                    " VALUES (?, ?, ?, ?, ?, ?, 'RESERVADA')",
-                    (api, ambiente, cnpj_base, tiquete, _utc(momento), dia),
+                    "INSERT INTO solicitacoes (api, ambiente, cnpj_base, tiquete, aberta_em, dia, situacao, parametros)"
+                    " VALUES (?, ?, ?, ?, ?, ?, 'RESERVADA', ?)",
+                    (api, ambiente, cnpj_base, tiquete, _utc(momento), dia, parametros),
                 )
                 linha = con.execute(
                     "SELECT * FROM solicitacoes WHERE ambiente = ? AND tiquete = ?", (ambiente, tiquete)
@@ -108,6 +113,15 @@ class RepositorioSolicitacoes:
         finally:
             con.close()
         return _de_linha(linha)
+
+    def pendente_igual(self, api: str, ambiente: str, cnpj_base: str, parametros: str) -> bool:
+        """Há um pedido idêntico ainda em andamento (ou de resultado incerto)?"""
+        with closing(self._banco.conectar()) as con:
+            return con.execute(
+                "SELECT 1 FROM solicitacoes WHERE api = ? AND ambiente = ? AND cnpj_base = ? AND parametros = ?"
+                " AND situacao IN ('RESERVADA', 'PENDENTE', 'EM_PROCESSAMENTO', 'INCERTA') LIMIT 1",
+                (api, ambiente, cnpj_base, parametros),
+            ).fetchone() is not None
 
     def confirmar_reserva(self, id: int, tiquete: str) -> Solicitacao:
         with closing(self._banco.conectar()) as con, con:

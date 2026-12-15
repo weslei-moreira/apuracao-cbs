@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS solicitacoes (
     arquivo TEXT,
     baixada_em TEXT,
     avisos TEXT,
+    parametros TEXT,                  -- pedido do DARF (JSON canônico), para evitar duplicidade
     UNIQUE (ambiente, tiquete)
 );
 CREATE INDEX IF NOT EXISTS ix_solicitacoes_cota ON solicitacoes (ambiente, cnpj_base, api, dia);
@@ -40,6 +41,10 @@ class Banco:
         self._caminho.parent.mkdir(parents=True, exist_ok=True)
         with closing(self.conectar()) as con:
             con.executescript(ESQUEMA)
+            colunas = {linha["name"] for linha in con.execute("PRAGMA table_info(solicitacoes)")}
+            if "parametros" not in colunas:  # banco criado pela etapa 2
+                con.execute("ALTER TABLE solicitacoes ADD COLUMN parametros TEXT")
+                con.commit()
 
     def conectar(self) -> sqlite3.Connection:
         con = sqlite3.connect(self._caminho, timeout=10)
