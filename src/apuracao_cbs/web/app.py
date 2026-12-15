@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import secrets
+from datetime import datetime, timezone
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlparse
@@ -22,6 +23,7 @@ from apuracao_cbs.config.configuracao import (
     salvar_configuracao,
 )
 from apuracao_cbs.rfb.cliente import ClienteReceita
+from apuracao_cbs.web.consultas import registrar_consultas
 from apuracao_cbs.rfb.erros import (
     CotaExcedida,
     CredenciaisAusentes,
@@ -37,7 +39,12 @@ _ambiente_jinja = Environment(
 )
 
 
-def criar_app(pasta_dados: Path, cofre: Cofre, fabrica_cliente: FabricaCliente) -> FastAPI:
+def criar_app(
+    pasta_dados: Path,
+    cofre: Cofre,
+    fabrica_cliente: FabricaCliente,
+    relogio: Callable[[], datetime] | None = None,
+) -> FastAPI:
     app = FastAPI(title="Apuração CBS", docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.state.csrf_token = secrets.token_urlsafe(32)
@@ -137,4 +144,8 @@ def criar_app(pasta_dados: Path, cofre: Cofre, fabrica_cliente: FabricaCliente) 
             return JSONResponse({"ok": True, "modo": modo})
         return JSONResponse({"ok": False, "mensagem": mensagem})
 
+    registrar_consultas(
+        app, pasta_dados, cofre, cliente_para, exigir_origem_e_token,
+        relogio or (lambda: datetime.now(timezone.utc)),
+    )
     return app

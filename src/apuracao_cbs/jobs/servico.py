@@ -86,6 +86,10 @@ class ServicoConsultas:
         ambiente, cnpj = self._chave
         return [self.atualizar(s.id) for s in self._repo.pendentes(ambiente, cnpj)]
 
+    def recentes(self, limite: int = 50) -> list[Solicitacao]:
+        ambiente, cnpj = self._chave
+        return self._repo.listar(ambiente, cnpj, limite=limite)
+
     def avisos_de_rotina(self) -> dict[str, int | None]:
         ambiente, cnpj = self._chave
         agora = self._relogio()
