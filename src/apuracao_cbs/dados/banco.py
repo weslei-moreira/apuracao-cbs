@@ -61,6 +61,48 @@ def _esquema_importacao() -> str:
     return "\n".join(partes)
 
 
+ESQUEMA_RECEBIDO = """
+CREATE TABLE IF NOT EXISTS rf_debitos (
+    raiz TEXT NOT NULL, chave TEXT NOT NULL, competencia TEXT NOT NULL,
+    emitente TEXT, origem INTEGER, documento INTEGER, emissao TEXT, atualizacao TEXT NOT NULL,
+    apurado INTEGER NOT NULL DEFAULT 0, saldo_devedor INTEGER NOT NULL DEFAULT 0,
+    excedente INTEGER NOT NULL DEFAULT 0, inexigivel INTEGER NOT NULL DEFAULT 0,
+    suspenso INTEGER NOT NULL DEFAULT 0, pgto_antecipado INTEGER NOT NULL DEFAULT 0,
+    extinto INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (raiz, chave, competencia)
+);
+CREATE INDEX IF NOT EXISTS ix_rf_debitos ON rf_debitos (raiz, competencia);
+CREATE TABLE IF NOT EXISTS rf_creditos (
+    raiz TEXT NOT NULL, chave TEXT NOT NULL, competencia TEXT NOT NULL,
+    fornecedor TEXT, origem INTEGER, documento INTEGER, emissao TEXT, atualizacao TEXT NOT NULL,
+    apurado INTEGER NOT NULL DEFAULT 0, excedente INTEGER NOT NULL DEFAULT 0,
+    inapropriavel INTEGER NOT NULL DEFAULT 0, suspenso INTEGER NOT NULL DEFAULT 0,
+    prescrito INTEGER NOT NULL DEFAULT 0, a_apropriar INTEGER NOT NULL DEFAULT 0,
+    apropriado INTEGER NOT NULL DEFAULT 0, inutilizavel INTEGER NOT NULL DEFAULT 0,
+    utilizado INTEGER NOT NULL DEFAULT 0, restabelecido INTEGER NOT NULL DEFAULT 0,
+    saldo_credor INTEGER NOT NULL DEFAULT 0, pedido_ressarcimento INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (raiz, chave, competencia)
+);
+CREATE INDEX IF NOT EXISTS ix_rf_creditos ON rf_creditos (raiz, competencia);
+CREATE TABLE IF NOT EXISTS rf_pagamentos (
+    raiz TEXT NOT NULL, numero_darf TEXT NOT NULL, tipo INTEGER NOT NULL, sequencial INTEGER NOT NULL,
+    competencia TEXT NOT NULL, data_arrecadacao TEXT, vencimento TEXT, ni TEXT, chave_dfe TEXT,
+    principal INTEGER NOT NULL DEFAULT 0, multa INTEGER NOT NULL DEFAULT 0,
+    juros INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (raiz, numero_darf, tipo, sequencial)
+);
+CREATE INDEX IF NOT EXISTS ix_rf_pagamentos ON rf_pagamentos (raiz, competencia);
+CREATE TABLE IF NOT EXISTS rf_recolhimentos (
+    raiz TEXT NOT NULL, numero_darf TEXT NOT NULL, sequencial INTEGER NOT NULL,
+    competencia TEXT NOT NULL, data_arrecadacao TEXT, vencimento TEXT, ni_fornecedor TEXT, chave_dfe TEXT,
+    principal INTEGER NOT NULL DEFAULT 0, multa INTEGER NOT NULL DEFAULT 0,
+    juros INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (raiz, numero_darf, sequencial)
+);
+CREATE INDEX IF NOT EXISTS ix_rf_recolhimentos ON rf_recolhimentos (raiz, competencia);
+"""
+
+
 class Banco:
     def __init__(self, caminho: Path) -> None:
         self._caminho = Path(caminho)
@@ -68,6 +110,7 @@ class Banco:
         with closing(self.conectar()) as con:
             con.executescript(ESQUEMA)
             con.executescript(_esquema_importacao())
+            con.executescript(ESQUEMA_RECEBIDO)
             colunas = {linha["name"] for linha in con.execute("PRAGMA table_info(solicitacoes)")}
             if "parametros" not in colunas:  # banco criado pela etapa 2
                 con.execute("ALTER TABLE solicitacoes ADD COLUMN parametros TEXT")
