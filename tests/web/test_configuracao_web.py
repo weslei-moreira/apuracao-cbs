@@ -185,3 +185,17 @@ def test_testar_conexao_sem_internet_responde_amigavel(tmp_path):
     r = c.post("/testar-conexao")
     assert r.status_code == 200 and r.json()["ok"] is False
     assert "internet" in r.json()["mensagem"].lower()
+
+
+def test_salvar_redireciona_para_o_f5_nao_reenviar(ambiente):
+    cliente, _, _ = ambiente
+    r = cliente.post(
+        "/configuracao",
+        data={"ambiente": "prr-apuracao-cbs", "cnpj_base": "12345678", "client_id": "id-teste",
+              "client_secret": SEGREDO, "csrf_token": cliente.headers["X-CSRF-Token"]},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"] == "/?ok=salva"
+    assert "Configuração salva." in cliente.get("/?ok=salva").text
+    assert "Configuração salva." not in cliente.get("/").text
+    assert "Configuração salva." not in cliente.get("/?ok=<script>").text

@@ -185,3 +185,21 @@ def test_cnpj_de_outra_raiz_aparece_como_erro(ctx):
     c, token = ctx
     r = enviar(c, token, "cnpj;competencia;natureza;valor_bruto\n04252011000110;2026-11;livro;1,00\n")
     assert r.status_code == 422 and "outra raiz" in r.text
+
+
+def test_importar_com_sucesso_redireciona(ctx):
+    c, token = ctx
+    r = c.post("/importar", data={"csrf_token": token, "tabela": "auto", "acao": "importar"},
+               files={"arquivo": ("operacoes_saida.csv", OPS)}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/importar?importadas=1&substituidas=0"
+    assert "Importadas 1 linha(s)." in c.get("/importar?importadas=1&substituidas=0").text
+    assert "Importadas" not in c.get("/importar").text
+    texto = c.get("/importar?importadas=<b>x</b>&substituidas=2").text
+    assert "<b>x</b>" not in texto and "Importadas" not in texto
+
+
+def test_importar_substituindo_mostra_as_substituidas_depois_do_redirecionamento(ctx):
+    c, token = ctx
+    enviar(c, token, OPS)
+    r = enviar(c, token, OPS.replace("100,00", "5,00"), substituir="sim")
+    assert r.status_code == 200 and "Importadas 1 linha(s)." in r.text and "Substituídas 1 linha(s)" in r.text

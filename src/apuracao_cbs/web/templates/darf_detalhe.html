@@ -28,8 +28,8 @@
   <dt>Situação</dt><dd>{{ s.situacao }}</dd>
   {% if pedido.pa %}<dt>Período de apuração</dt><dd>{{ pedido.pa }}</dd>{% endif %}
   {% if pedido.opcao %}<dt>Opção</dt><dd>{{ "Pagamento total" if pedido.opcao == "PAGAMENTO_TOTAL" else "Pagamento parcial" }}</dd>{% endif %}
-  {% if pedido.valor %}<dt>Valor parcial</dt><dd>R$ {{ pedido.valor }}</dd>{% endif %}
-  {% if pedido.chaves %}<dt>Documentos</dt><dd>{{ pedido.chaves | length }} chave(s)<br>{% for c in pedido.chaves %}<code>{{ c }}</code><br>{% endfor %}</dd>{% endif %}
+  {% if pedido.valor_fmt %}<dt>Valor parcial</dt><dd>R$ {{ pedido.valor_fmt }}</dd>{% endif %}
+  {% if pedido.chaves %}<dt>Documentos</dt><dd>{{ pedido.chaves | length }} chave(s)<br>{% for c in pedido.chaves %}<code>{{ c }}</code>{% if pedido.valores_fmt %} — R$ {{ pedido.valores_fmt[loop.index0] }}{% endif %}<br>{% endfor %}</dd>{% endif %}
 </dl>
 
 {% if s.avisos and not r %}<div class="aviso">{{ s.avisos }}</div>{% endif %}

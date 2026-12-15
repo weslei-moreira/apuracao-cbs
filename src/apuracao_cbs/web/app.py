@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -87,8 +87,8 @@ def criar_app(
         return HTMLResponse(html, status_code=status)
 
     @app.get("/", response_class=HTMLResponse)
-    def inicio():
-        return pagina()
+    def inicio(ok: str = ""):
+        return pagina(sucesso="Configuração salva." if ok == "salva" else None)
 
     @app.post("/configuracao", response_class=HTMLResponse)
     def configurar(
@@ -123,7 +123,7 @@ def criar_app(
             return pagina(422, erro="Informe o ID da credencial.", **digitado)
         salvar_configuracao(config, pasta_dados)
         cofre.gravar(novas)
-        return pagina(sucesso="Configuração salva.")
+        return RedirectResponse("/?ok=salva", status_code=303)  # F5 não reenvia o formulário
 
     @app.post("/testar-conexao")
     def testar_conexao(request: Request):

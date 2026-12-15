@@ -90,10 +90,13 @@ def registrar_darf(
             return None
         return ServicoConsultas(config, cliente_para(config, credenciais), repo, armazem, relogio)
 
-    def pagina(status: int = 200, erro: str | None = None, sucesso: str | None = None) -> HTMLResponse:
+    def pagina(
+        status: int = 200, erro: str | None = None, sucesso: str | None = None, form: dict | None = None
+    ) -> HTMLResponse:
         svc = servico()
         contexto: dict = {
             "erro": erro, "sucesso": sucesso, "csrf_token": app.state.csrf_token, "configurado": svc is not None,
+            "form": form or {},
         }
         if svc is not None:
             contexto["solicitacoes"] = [
@@ -109,28 +112,28 @@ def registrar_darf(
             ]
         return HTMLResponse(_jinja.get_template("darf.html").render(**contexto), status_code=status)
 
-    def abrir(request: Request, csrf_token: str, confirmar: str, montar) -> HTMLResponse | RedirectResponse:
+    def abrir(request: Request, csrf_token: str, confirmar: str, montar, form: dict) -> HTMLResponse | RedirectResponse:
         exigir_csrf(request, csrf_token)
         svc = servico()
         if svc is None:
-            return pagina(422, erro="Configure a conexão antes de gerar o DARF.")
+            return pagina(422, erro="Configure a conexão antes de gerar o DARF.", form=form)
         if confirmar != "sim":
-            return pagina(422, erro="Confirme que deseja pedir este DARF à Receita.")
+            return pagina(422, erro="Confirme que deseja pedir este DARF à Receita.", form=form)
         try:
             pedido = montar()
         except ValueError as erro:
-            return pagina(422, erro=str(erro))
+            return pagina(422, erro=str(erro), form=form)
         try:
             solicitacao = svc.abrir_darf(pedido)
         except PedidoDuplicado as erro:
-            return pagina(409, erro=str(erro))
+            return pagina(409, erro=str(erro), form=form)
         except RecusaDefinitiva as erro:
             texto = MENSAGENS.get(erro.codigo or "") or str(erro)
-            return pagina(422, erro=f"A Receita recusou o pedido: {texto}")
+            return pagina(422, erro=f"A Receita recusou o pedido: {texto}", form=form)
         except (CotaExcedida, LimiteToken) as erro:
-            return pagina(429, erro=_mensagem(erro))
+            return pagina(429, erro=_mensagem(erro), form=form)
         except (CredenciaisAusentes, CredenciaisRecusadas) as erro:
-            return pagina(502, erro=_mensagem(erro))
+            return pagina(502, erro=_mensagem(erro), form=form)
         except ErroApuracao:
             # Resultado incerto: redireciona para o F5 não reenviar o pedido.
             return RedirectResponse("/darf?erro=rede", status_code=303)
@@ -163,7 +166,7 @@ def registrar_darf(
             escolha = _opcao(opcao)
             return PedidoPcont(pa=pa.strip(), opcao=escolha, valor_parcial=_numero(valor) or None)  # type: ignore[arg-type]
 
-        return abrir(request, csrf_token, confirmar, montar)
+        return abrir(request, csrf_token, confirmar, montar, {"pcont": {"pa": pa, "opcao": opcao, "valor": valor}})
 
     @app.post("/darf/rad", response_class=HTMLResponse)
     def gerar_rad(
@@ -180,7 +183,7 @@ def registrar_darf(
             linhas = tuple(_numero(v) for v in re.split(r"[\r\n;]+", valores) if v.strip())
             return PedidoRad(chaves=lista, opcao=escolha, valores_parciais=linhas or None)  # type: ignore[arg-type]
 
-        return abrir(request, csrf_token, confirmar, montar)
+        return abrir(request, csrf_token, confirmar, montar, {"rad": {"chaves": chaves, "opcao": opcao, "valores": valores}})
 
     def host_da_receita(link: str | None) -> str | None:
         """Só vira link o PDF servido por um endereço https do governo (gov.br)."""
@@ -200,6 +203,13 @@ def registrar_darf(
                 pedido = json.loads(s.parametros)
             except ValueError:
                 pedido = {}
+        try:
+            if pedido.get("valor"):
+                pedido["valor_fmt"] = brl(Decimal(pedido["valor"]))
+            if pedido.get("valores"):
+                pedido["valores_fmt"] = [brl(Decimal(v)) for v in pedido["valores"]]
+        except ArithmeticError:
+            pass
         resultado = svc.resultado_darf(id)
         erro_situacao = traduzir_erro(s.codigo_erro) if s.situacao in ("ERRO", "EXPIRADA") and s.codigo_erro else None
         html = _jinja.get_template("darf_detalhe.html").render(

@@ -33,16 +33,17 @@
 {% else %}
 <div class="aviso">Este programa só gera o DARF. O pagamento é feito por você, pelo PIX ou código de barras que a Receita devolver.</div>
 
+{% set fp = form.get("pcont", {}) %}{% set fr = form.get("rad", {}) %}
 <div class="paineis">
   <form class="painel" method="post" action="/darf/pcont" onsubmit="this.querySelector('button').disabled = true;">
     <h3>PCONT — pagar como contribuinte</h3>
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label for="pa">Período de apuração <small>(MM/AAAA)</small></label>
-    <input id="pa" name="pa" type="text" inputmode="numeric" placeholder="08/2026" maxlength="7" required>
+    <input id="pa" name="pa" type="text" inputmode="numeric" placeholder="08/2026" maxlength="7" value="{{ fp.get('pa', '') }}" required>
     <label for="opcao_pcont">Opção de pagamento</label>
-    <select id="opcao_pcont" name="opcao"><option value="total">Pagamento total</option><option value="parcial">Pagamento parcial</option></select>
+    <select id="opcao_pcont" name="opcao"><option value="total">Pagamento total</option><option value="parcial"{% if fp.get('opcao') == 'parcial' %} selected{% endif %}>Pagamento parcial</option></select>
     <label for="valor">Valor parcial <small>(só no pagamento parcial, ex.: 1.500,75)</small></label>
-    <input id="valor" name="valor" type="text" inputmode="decimal">
+    <input id="valor" name="valor" type="text" inputmode="decimal" value="{{ fp.get('valor', '') }}">
     <label><small><input type="checkbox" name="confirmar" value="sim" required> Confirmo pedir este DARF à Receita</small></label>
     <button type="submit">Gerar DARF PCONT</button>
   </form>
@@ -51,11 +52,11 @@
     <h3>RAD — recolher como adquirente</h3>
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label for="chaves">Chaves dos documentos fiscais <small>(44 dígitos, de 1 a 99; uma por linha)</small></label>
-    <textarea id="chaves" name="chaves" required></textarea>
+    <textarea id="chaves" name="chaves" required>{{ fr.get('chaves', '') }}</textarea>
     <label for="opcao_rad">Opção de pagamento</label>
-    <select id="opcao_rad" name="opcao"><option value="total">Pagamento total</option><option value="parcial">Pagamento parcial</option></select>
+    <select id="opcao_rad" name="opcao"><option value="total">Pagamento total</option><option value="parcial"{% if fr.get('opcao') == 'parcial' %} selected{% endif %}>Pagamento parcial</option></select>
     <label for="valores">Valores parciais <small>(um por linha, na mesma ordem das chaves)</small></label>
-    <textarea id="valores" name="valores"></textarea>
+    <textarea id="valores" name="valores">{{ fr.get('valores', '') }}</textarea>
     <small>A soma dos valores principais do DARF deve ser de no mínimo R$ 10,00; a Receita confere.</small>
     <label><small><input type="checkbox" name="confirmar" value="sim" required> Confirmo pedir este DARF à Receita</small></label>
     <button type="submit">Gerar DARF RAD</button>

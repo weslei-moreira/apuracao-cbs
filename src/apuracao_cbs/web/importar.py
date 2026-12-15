@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 from pathlib import Path, PurePath
 
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, PlainTextResponse, Response
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from apuracao_cbs.config.configuracao import carregar_configuracao
@@ -37,6 +37,13 @@ _jinja = Environment(
 def _nome_base(nome: str) -> str:
     sem_acento = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode()
     return sem_acento.strip().lower().replace(" ", "_").replace("-", "_")
+
+
+def _mensagem_de_sucesso(inseridas: int, substituidas: int) -> str:
+    mensagem = f"Importadas {inseridas} linha(s)."
+    if substituidas:
+        mensagem += f" Substituídas {substituidas} linha(s) anteriores."
+    return mensagem
 
 
 def registrar_importar(app: FastAPI, pasta_dados: Path, exigir_csrf: Callable[..., None]) -> None:
@@ -76,7 +83,9 @@ def registrar_importar(app: FastAPI, pasta_dados: Path, exigir_csrf: Callable[..
         return HTMLResponse(_jinja.get_template("importar.html").render(**contexto), status_code=status)
 
     @app.get("/importar", response_class=HTMLResponse)
-    def ver():
+    def ver(importadas: str = "", substituidas: str = ""):
+        if importadas.isascii() and importadas.isdigit() and (not substituidas or (substituidas.isascii() and substituidas.isdigit())):
+            return pagina(sucesso=_mensagem_de_sucesso(int(importadas), int(substituidas or 0)))
         return pagina()
 
     @app.get("/importar/{tipo}/{arquivo}")
@@ -152,7 +161,5 @@ def registrar_importar(app: FastAPI, pasta_dados: Path, exigir_csrf: Callable[..
         except (sqlite3.Error, OSError, RuntimeError):
             return pagina(503, erro="Não foi possível gravar agora; nada foi alterado. Tente de novo em instantes.")
         inseridas, substituidas = resultado.inseridas, resultado.substituidas
-        mensagem = f"Importadas {inseridas} linha(s)."
-        if substituidas:
-            mensagem += f" Substituídas {substituidas} linha(s) anteriores."
-        return pagina(sucesso=mensagem, avisos=avisos)
+        # Redireciona: recarregar a página não reenvia o arquivo.
+        return RedirectResponse(f"/importar?importadas={inseridas}&substituidas={substituidas}", status_code=303)

@@ -238,3 +238,36 @@ def test_descartar_incerta_pela_tela(tmp_path, receita):
     assert sem.post("/darf/1/descartar", data={"confirmar": "sim"}).status_code == 403
     r = c.post("/darf/1/descartar", data={"csrf_token": token, "confirmar": "sim"})
     assert r.status_code == 200 and "DESCARTADA" in r.text
+
+
+def test_erro_no_pcont_mantem_o_que_foi_digitado(ctx):
+    c, token, _ = ctx
+    r = pcont(c, token, pa="13/2026", opcao="parcial", valor="1.500,75")
+    assert r.status_code == 422
+    assert 'value="13/2026"' in r.text and 'value="1.500,75"' in r.text
+    assert '<option value="parcial" selected>' in r.text
+    assert 'name="confirmar" value="sim" required checked' not in r.text and "checked" not in r.text  # confirmação sempre desmarcada
+
+
+def test_erro_no_rad_mantem_chaves_e_valores_e_escapa(ctx):
+    c, token, _ = ctx
+    chaves = f"{CHAVE_A}\n{CHAVE_B}"
+    r = rad(c, token, chaves=chaves, opcao="parcial", valores="10,00")
+    assert r.status_code == 422 and CHAVE_A in r.text and CHAVE_B in r.text and "10,00" in r.text
+    assert '<option value="parcial" selected>' in r.text
+    hostil = pcont(c, token, pa='"><script>alert(1)</script>')
+    assert "<script>alert(1)</script>" not in hostil.text and "&lt;script&gt;" in hostil.text
+
+
+def test_detalhe_mostra_valor_parcial_em_reais(ctx, receita):
+    c, token, _ = ctx
+    pcont(c, token, opcao="parcial", valor="1.500,75")
+    texto = c.get("/darf/1").text
+    assert "R$ 1.500,75" in texto and "R$ 1500.75" not in texto
+
+
+def test_detalhe_do_rad_parcial_mostra_o_valor_de_cada_chave(ctx):
+    c, token, _ = ctx
+    rad(c, token, chaves=f"{CHAVE_A}\n{CHAVE_B}", opcao="parcial", valores="10,00\n1.000,00")
+    texto = c.get("/darf/1").text
+    assert "R$ 10,00" in texto and "R$ 1.000,00" in texto
