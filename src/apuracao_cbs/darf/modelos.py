@@ -12,6 +12,7 @@ PA_VALIDO = re.compile(r"(0[1-9]|1[0-2])/[0-9]{4}")
 CHAVE_VALIDA = re.compile(r"[0-9]{44}")
 MAX_CHAVES = 99
 MAX_DIGITOS = 18  # Number (18,2)
+ANO_INICIAL = 2026  # a CBS começa a ser apurada em 2026
 
 
 class Opcao(StrEnum):
@@ -28,8 +29,11 @@ def _dinheiro(valor: object) -> Decimal:
         raise ValueError("O valor deve ser maior que zero.")
     if d.as_tuple().exponent < -2:
         raise ValueError("O valor deve ter no máximo 2 casas decimais.")
-    if len(d.as_tuple().digits) + max(0, -d.as_tuple().exponent) > MAX_DIGITOS + 2 or d >= Decimal(10) ** (MAX_DIGITOS - 2):
+    if d >= Decimal(10) ** (MAX_DIGITOS - 2):
         raise ValueError("O valor é grande demais (máximo de 18 dígitos, 2 decimais).")
+    d = d.quantize(Decimal("0.01"))
+    if Decimal(repr(float(d))) != d:
+        raise ValueError("O valor não pode ser enviado de modo exato; use um valor menor.")
     return d
 
 
@@ -40,7 +44,7 @@ class PedidoPcont:
     valor_parcial: Decimal | None = None
 
     def __post_init__(self) -> None:
-        if not PA_VALIDO.fullmatch(self.pa):
+        if not PA_VALIDO.fullmatch(self.pa) or int(self.pa[3:]) < ANO_INICIAL:
             raise ValueError("Informe o período de apuração no formato MM/AAAA, como 08/2026.")
         if self.opcao is Opcao.PARCIAL:
             if self.valor_parcial is None:
@@ -58,7 +62,7 @@ class PedidoPcont:
     def parametros(self) -> str:
         return json.dumps(
             {"pa": self.pa, "opcao": self.opcao.value,
-             "valor": str(self.valor_parcial) if self.valor_parcial is not None else None},
+             "valor": format(self.valor_parcial, "f") if self.valor_parcial is not None else None},
             sort_keys=True,
         )
 
@@ -93,11 +97,14 @@ class PedidoRad:
         return corpo
 
     def parametros(self) -> str:
-        return json.dumps(
-            {"chaves": list(self.chaves), "opcao": self.opcao.value,
-             "valores": [str(v) for v in self.valores_parciais] if self.valores_parciais else None},
-            sort_keys=True,
-        )
+        # Forma canônica: a ordem digitada das chaves não distingue pedidos (cada valor segue a sua chave).
+        if self.valores_parciais:
+            pares = sorted(zip(self.chaves, self.valores_parciais), key=lambda p: p[0])
+            chaves = [c for c, _ in pares]
+            valores = [format(v, "f") for _, v in pares]
+        else:
+            chaves, valores = sorted(self.chaves), None
+        return json.dumps({"chaves": chaves, "opcao": self.opcao.value, "valores": valores}, sort_keys=True)
 
 
 @dataclass(frozen=True)
@@ -110,6 +117,7 @@ class ResultadoDarf:
     codigo_barras: str | None = None
     link_pdf: str | None = None
     vencimento: str | None = None
+    data_maxima: str | None = None
     principal: Decimal | None = None
     multa: Decimal | None = None
     juros: Decimal | None = None
@@ -146,7 +154,8 @@ def ler_resultado(conteudo: dict) -> ResultadoDarf:
         codigo_barras=_texto(darf, "codigoBarras"),
         link_pdf=_texto(darf, "linkDarfPDF"),
         # O schema oficial usa dataVencimento; a página de documentação cita dataMaximaPagamento.
-        vencimento=_texto(info, "dataVencimento") or _texto(info, "dataMaximaPagamento"),
+        vencimento=_texto(info, "dataVencimento"),
+        data_maxima=_texto(info, "dataMaximaPagamento"),
         principal=_valor(info, "valorDarfPrincipal"),
         multa=_valor(info, "valorDarfMulta"),
         juros=_valor(info, "valorDarfJuros"),

@@ -172,3 +172,20 @@ def test_pendente_igual_considera_so_pedidos_em_andamento(repo):
     assert not repo.pendente_igual("pcont", AMB, CNPJ, "P")
     r = repo.reservar("pcont", AMB, CNPJ, momento(), 10_000, parametros="Q")
     assert r.parametros == "Q" and repo.pendente_igual("pcont", AMB, CNPJ, "Q")
+
+
+def test_concluida_sem_arquivo_ainda_conta_como_pedido_em_andamento(repo):
+    s = repo.criar("pcont", AMB, CNPJ, "TQ-1", momento(), parametros="P")
+    repo.atualizar(s.id, situacao="CONCLUIDA")
+    assert repo.pendente_igual("pcont", AMB, CNPJ, "P")
+    repo.atualizar(s.id, arquivo="arquivos/pcont/TQ-1.json")
+    assert not repo.pendente_igual("pcont", AMB, CNPJ, "P")
+
+
+def test_descartar_libera_incerta_e_reservada_mas_nao_o_resto(repo):
+    inc = repo.reservar("pcont", AMB, CNPJ, momento(), 10_000, parametros="P")
+    repo.marcar_incerta(inc.id, "sem resposta")
+    assert repo.descartar(inc.id).situacao == "DESCARTADA"
+    assert not repo.pendente_igual("pcont", AMB, CNPJ, "P")
+    ok = repo.criar("pcont", AMB, CNPJ, "TQ-2", momento(), parametros="Q")
+    assert repo.descartar(ok.id).situacao == "PENDENTE"

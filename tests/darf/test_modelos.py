@@ -99,11 +99,11 @@ def test_resultado_pcont_gerado():
     assert (r.chave_pix, r.codigo_barras, r.link_pdf) == ("pix", "8587", "https://exemplo/x.pdf")
 
 
-def test_resultado_aceita_data_maxima_pagamento_da_pagina_de_documentacao():
+def test_resultado_guarda_vencimento_e_data_maxima_separados():
     r = ler_resultado({"cdRetorno": "DARF_GERADO", "darf": {"chavePIX": "p", "codigoBarras": "c", "linkDarfPDF": "l"},
                        "informacoesPagamento": {"dataMaximaPagamento": "2026-08-13", "valorDarfPrincipal": 115.55,
                                                 "valorDarfTotal": 115.55}})
-    assert r.vencimento == "2026-08-13" and r.multa is None
+    assert r.vencimento is None and r.data_maxima == "2026-08-13" and r.multa is None
 
 
 def test_resultado_de_erro_nao_quebra():
@@ -122,3 +122,30 @@ def test_traduzir_erro():
     assert "saldo devedor" in traduzir_erro("PA_SEM_SALDO_DEVEDOR").lower()
     assert "adquirente" in traduzir_erro("CNPJ_NAO_ADQUIRENTE").lower()
     assert "DESCONHECIDO_X" in traduzir_erro("DESCONHECIDO_X")
+
+
+@pytest.mark.parametrize("a,b", [("1500.7", "1500.70"), ("1000", "1000.00"), ("1E+3", "1000.00"), ("0.5", "0.50")])
+def test_valores_equivalentes_geram_o_mesmo_parametro(a, b):
+    pa = PedidoPcont(pa="08/2026", opcao=Opcao.PARCIAL, valor_parcial=a)
+    pb = PedidoPcont(pa="08/2026", opcao=Opcao.PARCIAL, valor_parcial=b)
+    assert pa.parametros() == pb.parametros()
+    assert "E+" not in pa.parametros()
+
+
+def test_rad_mesmas_chaves_em_outra_ordem_geram_o_mesmo_parametro():
+    a = PedidoRad(chaves=(CHAVE_A, CHAVE_B), opcao=Opcao.PARCIAL, valores_parciais=("10", "20.5"))
+    b = PedidoRad(chaves=(CHAVE_B, CHAVE_A), opcao=Opcao.PARCIAL, valores_parciais=("20.50", "10.00"))
+    assert a.parametros() == b.parametros()
+    c = PedidoRad(chaves=(CHAVE_A, CHAVE_B), opcao=Opcao.PARCIAL, valores_parciais=("20.50", "10.00"))
+    assert a.parametros() != c.parametros()  # valores trocados entre as chaves são outro pedido
+
+
+def test_valor_que_o_float_nao_representa_e_recusado():
+    with pytest.raises(ValueError, match="exato"):
+        PedidoPcont(pa="08/2026", opcao=Opcao.PARCIAL, valor_parcial=Decimal("1234567890123456.78"))
+
+
+@pytest.mark.parametrize("pa", ["01/0000", "12/2025"])
+def test_pa_anterior_a_2026_e_recusado(pa):
+    with pytest.raises(ValueError, match="período de apuração"):
+        PedidoPcont(pa=pa, opcao=Opcao.TOTAL)

@@ -33,7 +33,7 @@ def darf_pcont_valido(tiquete: str = "TQ-00000001") -> dict:
         "darf": {
             "chavePIX": "chave-pix-ficticia",
             "codigoBarras": "85870000001512345678901234567890123456789012",
-            "linkDarfPDF": "https://exemplo.invalido/darf/ficticio.pdf",
+            "linkDarfPDF": "https://api.receitafederal.gov.br/darf/ficticio.pdf",
         },
         "informacoesPagamento": {
             "dataVencimento": "2026-08-13",

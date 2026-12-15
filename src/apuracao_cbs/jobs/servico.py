@@ -19,6 +19,7 @@ from apuracao_cbs.rfb.erros import (
     CredenciaisRecusadas,
     ErroApuracao,
     LimiteToken,
+    RecusaDefinitiva,
 )
 from apuracao_cbs.rfb.schemas import validar_retorno
 
@@ -98,19 +99,31 @@ class ServicoConsultas:
     def _enviar_reservado(self, reserva: Solicitacao, chamada, esgota_cota_no_429: bool) -> Solicitacao:
         ambiente, cnpj = self._chave
         try:
+            # O token é obtido ANTES do envio: se ele falhar, a Receita não viu o pedido.
+            self._cliente.testar_conexao()
+        except BaseException:
+            self._repo.liberar(reserva.id)
+            raise
+        try:
             tiquete = chamada()
         except CotaExcedida:
             self._repo.liberar(reserva.id)
             if esgota_cota_no_429:
                 self._repo.marcar_esgotada(reserva.api, ambiente, cnpj, dia_de(reserva.aberta_em))
             raise
-        except (CredenciaisAusentes, CredenciaisRecusadas, LimiteToken):
-            self._repo.liberar(reserva.id)  # a Receita nem chegou a ver o pedido
+        except (CredenciaisAusentes, CredenciaisRecusadas, LimiteToken, RecusaDefinitiva):
+            self._repo.liberar(reserva.id)  # a Receita recusou: nada foi gerado
             raise
-        except Exception:
+        except BaseException:
             self._repo.marcar_incerta(reserva.id, AVISO_INCERTA)
             raise
         return self._repo.confirmar_reserva(reserva.id, tiquete)
+
+    def descartar(self, id: int) -> Solicitacao | None:
+        """Libera um pedido de resultado incerto depois de o usuário conferir no portal."""
+        if self.obter(id) is None:
+            return None
+        return self._repo.descartar(id)
 
     def resultado_darf(self, id: int) -> ResultadoDarf | None:
         solicitacao = self.obter(id)

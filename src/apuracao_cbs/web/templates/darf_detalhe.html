@@ -38,15 +38,19 @@
 {% if r %}
   {% if r.sucesso %}
     <h3>DARF gerado</h3>
+    {% if not (r.chave_pix or r.codigo_barras or r.total is not none) %}
+      <div class="aviso">A Receita não trouxe os dados de pagamento (PIX, código de barras ou valores). Confira no portal antes de pagar.</div>
+    {% endif %}
     <dl>
-      <dt>Vencimento</dt><dd>{{ r.vencimento | data_br }}</dd>
-      <dt>Principal</dt><dd>R$ {{ r.principal | brl }}</dd>
+      {% if r.vencimento %}<dt>Vencimento</dt><dd>{{ r.vencimento | data_br }}</dd>{% endif %}
+      {% if r.data_maxima %}<dt>Data máxima para pagamento</dt><dd>{{ r.data_maxima | data_br }}</dd>{% endif %}
+      {% if r.principal is not none %}<dt>Principal</dt><dd>R$ {{ r.principal | brl }}</dd>{% endif %}
       {% if r.multa is not none %}<dt>Multa</dt><dd>R$ {{ r.multa | brl }}</dd>{% endif %}
       {% if r.juros is not none %}<dt>Juros</dt><dd>R$ {{ r.juros | brl }}</dd>{% endif %}
-      <dt>Total</dt><dd><strong>R$ {{ r.total | brl }}</strong></dd>
-      <dt>Chave PIX</dt><dd><code id="pix">{{ r.chave_pix or "" }}</code> <button type="button" onclick="copiar('pix')">Copiar</button></dd>
-      <dt>Código de barras</dt><dd><code id="barras">{{ r.codigo_barras or "" }}</code> <button type="button" onclick="copiar('barras')">Copiar</button></dd>
-      <dt>PDF</dt><dd>{% if link_pdf %}<a href="{{ link_pdf }}" target="_blank" rel="noopener noreferrer">Abrir o PDF do DARF</a>{% else %}indisponível{% endif %}</dd>
+      {% if r.total is not none %}<dt>Total</dt><dd><strong>R$ {{ r.total | brl }}</strong></dd>{% endif %}
+      {% if r.chave_pix %}<dt>Chave PIX</dt><dd><code id="pix">{{ r.chave_pix }}</code> <button type="button" onclick="copiar('pix')">Copiar</button></dd>{% endif %}
+      {% if r.codigo_barras %}<dt>Código de barras</dt><dd><code id="barras">{{ r.codigo_barras }}</code> <button type="button" onclick="copiar('barras')">Copiar</button></dd>{% endif %}
+      {% if r.link_pdf %}<dt>PDF</dt><dd>{% if link_pdf %}<a href="{{ link_pdf }}" target="_blank" rel="noopener noreferrer">Abrir o PDF do DARF</a>{% else %}o endereço do PDF não é de um site do governo; abra o DARF pelo portal da Receita{% endif %}</dd>{% endif %}
     </dl>
     {% if s.avisos %}<div class="aviso">O retorno da Receita difere do formato documentado: {{ s.avisos }}</div>{% endif %}
   {% else %}
@@ -60,6 +64,16 @@
 {% elif s.situacao in ("PENDENTE", "EM_PROCESSAMENTO") %}
   <div class="aviso">Aguardando a Receita. Volte à lista e use “Atualizar agora”.</div>
 {% endif %}
+
+{% if s.situacao in ("INCERTA", "RESERVADA") %}
+<form method="post" action="/darf/{{ s.id }}/descartar" class="aviso">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <strong>Resultado incerto.</strong> Confira no portal da Receita se o DARF foi gerado. Se não foi, libere o pedido para tentar de novo.<br>
+  <label><input type="checkbox" name="confirmar" value="sim" required> Conferi no portal e não houve DARF gerado</label><br>
+  <button type="submit">Liberar pedido</button>
+</form>
+{% endif %}
+{% if erro %}<div class="erro" role="alert">{{ erro }}</div>{% endif %}
 
 <script>
 function copiar(id) { navigator.clipboard.writeText(document.getElementById(id).textContent); }

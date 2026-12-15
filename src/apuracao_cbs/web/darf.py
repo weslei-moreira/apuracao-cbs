@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Callable
 from datetime import date, datetime
+from urllib.parse import urlparse
 from decimal import Decimal
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from apuracao_cbs.config.cofre import Cofre, Credenciais
 from apuracao_cbs.config.configuracao import Configuracao, carregar_configuracao
-from apuracao_cbs.darf.modelos import Opcao, PedidoPcont, PedidoRad, traduzir_erro
+from apuracao_cbs.darf.modelos import MENSAGENS, Opcao, PedidoPcont, PedidoRad, traduzir_erro
 from apuracao_cbs.dados.arquivos import ArmazemArquivos
 from apuracao_cbs.dados.banco import Banco
 from apuracao_cbs.dados.solicitacoes import BRASILIA, RepositorioSolicitacoes
@@ -28,6 +29,7 @@ from apuracao_cbs.rfb.erros import (
     ErroApuracao,
     LimiteToken,
     PedidoDuplicado,
+    RecusaDefinitiva,
 )
 from apuracao_cbs.web.consultas import _mensagem
 
@@ -122,6 +124,9 @@ def registrar_darf(
             solicitacao = svc.abrir_darf(pedido)
         except PedidoDuplicado as erro:
             return pagina(409, erro=str(erro))
+        except RecusaDefinitiva as erro:
+            texto = MENSAGENS.get(erro.codigo or "") or str(erro)
+            return pagina(422, erro=f"A Receita recusou o pedido: {texto}")
         except (CotaExcedida, LimiteToken) as erro:
             return pagina(429, erro=_mensagem(erro))
         except (CredenciaisAusentes, CredenciaisRecusadas) as erro:
@@ -177,10 +182,16 @@ def registrar_darf(
 
         return abrir(request, csrf_token, confirmar, montar)
 
-    @app.get("/darf/{id}", response_class=HTMLResponse)
-    def detalhe(id: int):
-        svc = servico()
-        s = svc.obter(id) if svc is not None else None
+    def host_da_receita(link: str | None) -> str | None:
+        """Só vira link o PDF servido por um endereço https do governo (gov.br)."""
+        if not link:
+            return None
+        partes = urlparse(link)
+        host = partes.hostname or ""
+        return link if partes.scheme == "https" and host.endswith(".gov.br") else None
+
+    def detalhe_html(svc: ServicoConsultas, id: int, status: int = 200, erro: str | None = None) -> HTMLResponse:
+        s = svc.obter(id)
         if s is None or s.api not in ("pcont", "rad"):
             raise HTTPException(404, "DARF não encontrado.")
         pedido = {}
@@ -190,7 +201,6 @@ def registrar_darf(
             except ValueError:
                 pedido = {}
         resultado = svc.resultado_darf(id)
-        link_pdf = resultado.link_pdf if resultado and resultado.link_pdf and resultado.link_pdf.startswith("https://") else None
         erro_situacao = traduzir_erro(s.codigo_erro) if s.situacao in ("ERRO", "EXPIRADA") and s.codigo_erro else None
         html = _jinja.get_template("darf_detalhe.html").render(
             s=s,
@@ -198,9 +208,28 @@ def registrar_darf(
             aberta_em=s.aberta_em.astimezone(BRASILIA).strftime("%d/%m/%Y %H:%M"),
             pedido=pedido,
             r=resultado,
-            link_pdf=link_pdf,
+            link_pdf=host_da_receita(resultado.link_pdf if resultado else None),
             erro_situacao=erro_situacao,
             erro_retorno=traduzir_erro(resultado.codigo) if resultado and not resultado.sucesso and resultado.codigo else None,
             csrf_token=app.state.csrf_token,
+            erro=erro,
         )
-        return HTMLResponse(html)
+        return HTMLResponse(html, status_code=status)
+
+    @app.get("/darf/{id}", response_class=HTMLResponse)
+    def detalhe(id: int):
+        svc = servico()
+        if svc is None:
+            raise HTTPException(404, "DARF não encontrado.")
+        return detalhe_html(svc, id)
+
+    @app.post("/darf/{id}/descartar", response_class=HTMLResponse)
+    def descartar(request: Request, id: int, confirmar: str = Form(""), csrf_token: str = Form("")):
+        exigir_csrf(request, csrf_token)
+        svc = servico()
+        if svc is None or svc.obter(id) is None:
+            raise HTTPException(404, "DARF não encontrado.")
+        if confirmar != "sim":
+            return detalhe_html(svc, id, 422, "Confirme que conferiu no portal.")
+        svc.descartar(id)
+        return detalhe_html(svc, id)

@@ -96,7 +96,9 @@ class RepositorioSolicitacoes:
                 ).fetchone()[0]
                 if unico_por_parametros and parametros is not None and con.execute(
                     "SELECT 1 FROM solicitacoes WHERE api = ? AND ambiente = ? AND cnpj_base = ? AND parametros = ?"
-                    " AND situacao IN ('RESERVADA', 'PENDENTE', 'EM_PROCESSAMENTO', 'INCERTA') LIMIT 1",
+                    " AND (situacao IN ('RESERVADA', 'PENDENTE', 'EM_PROCESSAMENTO', 'INCERTA')"
+                    "      OR (situacao = 'CONCLUIDA' AND arquivo IS NULL"
+                    "          AND COALESCE(avisos, '') NOT LIKE '%arquivo_expirado%')) LIMIT 1",
                     (api, ambiente, cnpj_base, parametros),
                 ).fetchone():
                     raise PedidoDuplicado(
@@ -129,7 +131,9 @@ class RepositorioSolicitacoes:
         with closing(self._banco.conectar()) as con:
             return con.execute(
                 "SELECT 1 FROM solicitacoes WHERE api = ? AND ambiente = ? AND cnpj_base = ? AND parametros = ?"
-                " AND situacao IN ('RESERVADA', 'PENDENTE', 'EM_PROCESSAMENTO', 'INCERTA') LIMIT 1",
+                " AND (situacao IN ('RESERVADA', 'PENDENTE', 'EM_PROCESSAMENTO', 'INCERTA')"
+                "      OR (situacao = 'CONCLUIDA' AND arquivo IS NULL"
+                "          AND COALESCE(avisos, '') NOT LIKE '%arquivo_expirado%')) LIMIT 1",
                 (api, ambiente, cnpj_base, parametros),
             ).fetchone() is not None
 
@@ -145,6 +149,15 @@ class RepositorioSolicitacoes:
         """Desfaz uma reserva (consulta que a Receita não aceitou). Só apaga reservas."""
         with closing(self._banco.conectar()) as con, con:
             con.execute("DELETE FROM solicitacoes WHERE id = ? AND situacao = 'RESERVADA'", (id,))
+
+    def descartar(self, id: int) -> Solicitacao:
+        """O usuário conferiu no portal que não houve DARF: libera o pedido travado (INCERTA ou RESERVADA)."""
+        with closing(self._banco.conectar()) as con, con:
+            con.execute(
+                "UPDATE solicitacoes SET situacao = 'DESCARTADA' WHERE id = ? AND situacao IN ('INCERTA', 'RESERVADA')",
+                (id,),
+            )
+        return self.obter(id)  # type: ignore[return-value]
 
     def marcar_incerta(self, id: int, aviso: str) -> Solicitacao:
         """A Receita pode ter aceitado a consulta sem que a resposta chegasse: a vaga continua gasta."""

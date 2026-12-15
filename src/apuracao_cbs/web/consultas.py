@@ -23,6 +23,7 @@ from apuracao_cbs.rfb.erros import (
     CredenciaisRecusadas,
     ErroApuracao,
     LimiteToken,
+    RecusaDefinitiva,
 )
 
 ROTULOS = {
@@ -146,6 +147,8 @@ def registrar_consultas(
             return pagina(429, erro=_mensagem(erro))
         except (CredenciaisAusentes, CredenciaisRecusadas) as erro:
             return pagina(502, erro=_mensagem(erro))
+        except RecusaDefinitiva as erro:
+            return pagina(422, erro=f"A Receita recusou o pedido: {erro}")
         except ErroApuracao:
             # Resultado incerto: redireciona (POST/Redirect/GET) para o F5 não reenviar o POST.
             return RedirectResponse("/consultas?erro=rede", status_code=303)

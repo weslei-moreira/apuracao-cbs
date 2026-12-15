@@ -16,6 +16,7 @@ from apuracao_cbs.rfb.erros import (
     CotaExcedida,
     CredenciaisRecusadas,
     ErroApuracao,
+    RecusaDefinitiva,
     RespostaInesperada,
 )
 from apuracao_cbs.rfb.token import GerenteToken
@@ -71,12 +72,15 @@ class ClienteReceita:
 
     def abrir_darf(self, api: Literal["pcont", "rad"], corpo: dict) -> str:
         """Pede a geração do DARF (PCONT ou RAD); o corpo vem validado de darf.modelos."""
-        return self._abrir(api, corpo)
+        return self._abrir(
+            api, corpo,
+            "A Receita recusou o pedido por excesso de chamadas. Aguarde um pouco e tente de novo.",
+        )
 
-    def _abrir(self, api: str, corpo: dict) -> str:
+    def _abrir(self, api: str, corpo: dict, msg_429: str | None = None) -> str:
         url = f"{self._config.url_base()}/{api}/{self._config.cnpj_base}"
         resposta = self._enviar("POST", url, headers=self._autorizacao(), json=corpo)
-        self._conferir(resposta)
+        self._conferir(resposta, msg_429)
         return self._campo(resposta, "tiqueteSolicitacao")
 
     def situacao(self, tiquete: str) -> SituacaoResultado:
@@ -142,20 +146,25 @@ class ClienteReceita:
         return {"Authorization": f"Bearer {self._token.obter()}"}
 
     @staticmethod
-    def _conferir(resposta: httpx.Response) -> None:
+    def _conferir(resposta: httpx.Response, msg_429: str | None = None) -> None:
         codigo = resposta.status_code
         if codigo in (200, 201):
             return
         if codigo == 401:
             raise CredenciaisRecusadas("A Receita recusou o token ou a credencial.")
         if codigo == 429:
-            raise CotaExcedida("Limite de consultas da Receita atingido (4 por dia, por API).")
+            raise CotaExcedida(msg_429 or "Limite de consultas da Receita atingido (4 por dia, por API).")
+        codigo_erro = None
         try:
             detalhe = resposta.json()
+            codigo_erro = detalhe.get("codigoErro") if isinstance(detalhe.get("codigoErro"), str) else None
             texto = f"{detalhe.get('codigoErro', '')}: {detalhe.get('mensagemErro', '')}".strip(": ")
         except (ValueError, AttributeError):
             texto = ""
-        raise RespostaInesperada(f"Erro da Receita (HTTP {codigo}). {texto}".strip())
+        mensagem = f"Erro da Receita (HTTP {codigo}). {texto}".strip()
+        if 400 <= codigo < 500 and codigo != 408:
+            raise RecusaDefinitiva(mensagem, codigo_erro)
+        raise RespostaInesperada(mensagem)
 
     @staticmethod
     def _json(resposta: httpx.Response) -> dict:

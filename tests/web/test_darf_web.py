@@ -131,7 +131,7 @@ def test_detalhe_mostra_pix_barras_vencimento_e_valores(ctx, receita):
     for esperado in ("chave-pix-ficticia", "85870000001512345678901234567890123456789012", "13/08/2026", "1.536,10", "1.500,75"):
         assert esperado in texto
     assert "só gera o DARF" in texto
-    assert 'href="https://exemplo.invalido/darf/ficticio.pdf"' in texto
+    assert 'href="https://api.receitafederal.gov.br/darf/ficticio.pdf"' in texto
 
 
 def test_detalhe_de_retorno_com_erro_de_negocio(ctx, receita):
@@ -149,8 +149,7 @@ def test_detalhe_de_situacao_erro_traduz_o_codigo(ctx, receita):
     pcont(c, token)
     receita.situacoes["TQ-00000001"] = "ERRO"
     c.post("/consultas/atualizar")
-    from apuracao_cbs.dados.banco import Banco  # noqa: F401  (o código ERRO simulado não está no dicionário)
-    assert "Erro da Receita" in c.get("/darf/1").text or "ERRO" in c.get("/darf/1").text
+    assert "Erro da Receita: ERRO." in c.get("/darf/1").text
 
 
 def test_link_do_pdf_so_vira_link_se_for_https(ctx, receita):
@@ -191,3 +190,51 @@ def test_falha_de_rede_no_darf_marca_incerta(tmp_path, receita):
     assert r.status_code == 303
     pagina = c.get(r.headers["location"]).text
     assert "INCERTA" in pagina and "confira no portal" in pagina.lower()
+
+
+def test_link_https_de_fora_do_gov_br_nao_vira_link(ctx, receita):
+    c, token, _ = ctx
+    pcont(c, token)
+    arquivo = darf_pcont_valido("TQ-00000001")
+    arquivo["darf"]["linkDarfPDF"] = "https://site-falso.example.com/darf.pdf"
+    receita.concluir("TQ-00000001", arquivo)
+    c.post("/consultas/atualizar")
+    assert "site-falso.example.com" not in c.get("/darf/1").text.split('<script>')[0].replace("difere do formato", "")
+    assert 'href="https://site-falso' not in c.get("/darf/1").text
+
+
+def test_darf_gerado_sem_blocos_nao_mostra_campos_vazios(ctx, receita):
+    c, token, _ = ctx
+    rad(c, token)
+    receita.concluir("TQ-00000001", {"tiqueteSolicitacao": "TQ-00000001", "cdRetorno": "DARF_GERADO"})
+    c.post("/consultas/atualizar")
+    texto = c.get("/darf/1").text
+    assert "R$ </dd>" not in texto and "R$ \n" not in texto
+    assert "não trouxe" in texto.lower()
+
+
+def test_recusa_da_receita_mostra_motivo_traduzido_e_nao_trava(tmp_path, receita):
+    def handler(req):
+        if "/pcont/" in req.url.path:
+            return httpx.Response(400, json={"codigoErro": "PA_SEM_SALDO_DEVEDOR", "mensagemErro": "x"})
+        return receita._tratar(req)
+
+    c, token = montar_app(tmp_path, handler)
+    r = c.post("/darf/pcont", data={"csrf_token": token, "confirmar": "sim", "pa": "08/2026", "opcao": "total"})
+    assert r.status_code == 422 and "saldo devedor" in r.text.lower()
+    assert "INCERTA" not in c.get("/darf").text
+
+
+def test_descartar_incerta_pela_tela(tmp_path, receita):
+    def handler(req):
+        if "/pcont/" in req.url.path:
+            raise httpx.ConnectError("sem resposta")
+        return receita._tratar(req)
+
+    c, token = montar_app(tmp_path, handler)
+    c.post("/darf/pcont", data={"csrf_token": token, "confirmar": "sim", "pa": "08/2026", "opcao": "total"})
+    assert "INCERTA" in c.get("/darf/1").text
+    sem = TestClient(c.app, base_url="http://127.0.0.1:8765")
+    assert sem.post("/darf/1/descartar", data={"confirmar": "sim"}).status_code == 403
+    r = c.post("/darf/1/descartar", data={"csrf_token": token, "confirmar": "sim"})
+    assert r.status_code == 200 and "DESCARTADA" in r.text

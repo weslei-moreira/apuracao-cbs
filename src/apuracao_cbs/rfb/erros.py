@@ -25,6 +25,14 @@ class RespostaInesperada(ErroApuracao):
     """Resposta fora do contrato documentado."""
 
 
+class RecusaDefinitiva(RespostaInesperada):
+    """A Receita recusou o pedido com um erro de cliente (4xx): nada foi gerado."""
+
+    def __init__(self, mensagem: str, codigo: str | None = None) -> None:
+        super().__init__(mensagem)
+        self.codigo = codigo
+
+
 class ArquivoIndisponivel(ErroApuracao):
     """O arquivo de retorno ainda não está disponível ou expirou."""
 

@@ -12,7 +12,7 @@ from apuracao_cbs.dados.banco import Banco
 from apuracao_cbs.dados.solicitacoes import RepositorioSolicitacoes
 from apuracao_cbs.jobs.servico import ServicoConsultas
 from apuracao_cbs.rfb.cliente import ClienteReceita
-from apuracao_cbs.rfb.erros import CotaExcedida, ErroApuracao, PedidoDuplicado
+from apuracao_cbs.rfb.erros import CotaExcedida, ErroApuracao, PedidoDuplicado, RecusaDefinitiva
 from apuracao_cbs.rfb.token import GerenteToken
 from falso.exemplos import darf_pcont_valido, darf_rad_valido
 
@@ -142,3 +142,95 @@ def test_resultado_darf_de_consulta_comum_e_none(svc):
     s = svc.abrir("debitos")
     assert svc.resultado_darf(s.id) is None
     assert svc.resultado_darf(999) is None
+
+
+def test_recusa_400_da_receita_libera_o_pedido_e_mostra_o_motivo(tmp_path, receita):
+    def handler(req):
+        if "/pcont/" in req.url.path:
+            return httpx.Response(400, json={"codigoErro": "DADOS_DE_ENTRADA_INVALIDOS", "mensagemErro": "corpo da requisição inválido"})
+        return receita._tratar(req)
+
+    svc = montar(tmp_path, receita, handler)
+    pedido = PedidoPcont(pa="08/2026", opcao=Opcao.TOTAL)
+    with pytest.raises(RecusaDefinitiva) as info:
+        svc.abrir_darf(pedido)
+    assert info.value.codigo == "DADOS_DE_ENTRADA_INVALIDOS" and "corpo da requisição" in str(info.value)
+    assert svc.recentes() == []
+    with pytest.raises(RecusaDefinitiva):  # pode tentar de novo: nada ficou travado
+        svc.abrir_darf(pedido)
+
+
+def test_erro_5xx_apos_o_envio_continua_incerto(tmp_path, receita):
+    def handler(req):
+        if "/pcont/" in req.url.path:
+            return httpx.Response(500, json={"codigoErro": "ERRO_INTERNO", "mensagemErro": "erro"})
+        return receita._tratar(req)
+
+    svc = montar(tmp_path, receita, handler)
+    with pytest.raises(ErroApuracao):
+        svc.abrir_darf(PedidoPcont(pa="08/2026", opcao=Opcao.TOTAL))
+    assert svc.recentes()[0].situacao == "INCERTA"
+
+
+def test_falha_do_token_antes_do_envio_libera_a_reserva(tmp_path, receita):
+    def handler(req):
+        if req.url.path == "/token":
+            raise httpx.ConnectError("sem rede")
+        return receita._tratar(req)
+
+    svc = montar(tmp_path, receita, handler)
+    with pytest.raises(ErroApuracao):
+        svc.abrir_darf(PedidoPcont(pa="08/2026", opcao=Opcao.TOTAL))
+    assert svc.recentes() == []
+    assert receita.corpos == []
+
+
+def test_valores_equivalentes_sao_o_mesmo_pedido(svc):
+    svc.abrir_darf(PedidoPcont(pa="08/2026", opcao=Opcao.PARCIAL, valor_parcial="1500.7"))
+    with pytest.raises(PedidoDuplicado):
+        svc.abrir_darf(PedidoPcont(pa="08/2026", opcao=Opcao.PARCIAL, valor_parcial="1500.70"))
+
+
+def test_pedido_com_download_pendente_ainda_bloqueia_duplicidade(svc, receita):
+    pedido = PedidoPcont(pa="08/2026", opcao=Opcao.TOTAL)
+    s = svc.abrir_darf(pedido)
+    svc._repo.atualizar(s.id, situacao="CONCLUIDA")  # concluída, mas o arquivo ainda não foi baixado
+    with pytest.raises(PedidoDuplicado):
+        svc.abrir_darf(pedido)
+
+
+def test_descartar_incerta_permite_pedir_de_novo(tmp_path, receita):
+    falhar = {"sim": True}
+
+    def handler(req):
+        if "/pcont/" in req.url.path and falhar["sim"]:
+            raise httpx.ConnectError("sem resposta")
+        return receita._tratar(req)
+
+    svc = montar(tmp_path, receita, handler)
+    pedido = PedidoPcont(pa="08/2026", opcao=Opcao.TOTAL)
+    with pytest.raises(ErroApuracao):
+        svc.abrir_darf(pedido)
+    incerta = svc.recentes()[0]
+    assert svc.descartar(incerta.id).situacao == "DESCARTADA"
+    falhar["sim"] = False
+    assert svc.abrir_darf(pedido).situacao == "PENDENTE"
+
+
+def test_interrupcao_apos_a_reserva_deixa_incerta(tmp_path, receita):
+    def handler(req):
+        if "/pcont/" in req.url.path:
+            raise KeyboardInterrupt
+        return receita._tratar(req)
+
+    svc = montar(tmp_path, receita, handler)
+    with pytest.raises(KeyboardInterrupt):
+        svc.abrir_darf(PedidoPcont(pa="08/2026", opcao=Opcao.TOTAL))
+    assert svc.recentes()[0].situacao == "INCERTA"
+
+
+def test_429_do_darf_nao_fala_em_4_por_dia(tmp_path, receita):
+    svc = montar(tmp_path, receita, lambda req: httpx.Response(429, json={}) if "/pcont/" in req.url.path else receita._tratar(req))
+    with pytest.raises(CotaExcedida) as info:
+        svc.abrir_darf(PedidoPcont(pa="08/2026", opcao=Opcao.TOTAL))
+    assert "4 por dia" not in str(info.value)
