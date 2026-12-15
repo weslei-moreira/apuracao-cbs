@@ -115,3 +115,15 @@ def test_periodo_sem_dados_mostra_aviso(ctx):
     c, token = ctx
     c.post("/simulador/parametros", data=form(token, periodo_inicio="2030-01"))
     assert "sem dados para simular" in c.get("/simulador").text.lower()
+
+
+def test_arquivo_de_parametros_ilegivel_mostra_aviso_e_nao_quebra(ctx, tmp_path):
+    c, token = ctx
+    (tmp_path / "simulador.json").write_text("[1, 2, 3]", encoding="utf-8")
+    r = c.get("/simulador")
+    assert r.status_code == 200 and "ilegível" in r.text and "valores de exemplo" in r.text.lower()
+
+
+def test_tela_usa_o_rotulo_vendas_tributaveis(ctx):
+    c, token = ctx
+    assert "Vendas tributáveis" in c.get("/simulador").text and "Base tributável" not in c.get("/simulador").text

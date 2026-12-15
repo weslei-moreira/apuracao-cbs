@@ -57,8 +57,13 @@ class Parametros:
                 raise ValueError(f"{nome}: use um destes valores: {', '.join(permitidos)}.")
         for nome in ("periodo_inicio", "periodo_fim"):
             valor = getattr(self, nome)
-            if valor is not None and not COMPETENCIA.fullmatch(valor):
+            if valor is not None and not (isinstance(valor, str) and COMPETENCIA.fullmatch(valor)):
                 raise ValueError(f"{nome}: use AAAA-MM, como 2026-11.")
+        if self.periodo_inicio and self.periodo_fim and self.periodo_inicio > self.periodo_fim:
+            raise ValueError("periodo_inicio: o início do período deve vir antes do fim (confira a ordem).")
+        for nome in ("excluir_icms_da_base", "eh_exemplo"):
+            if not isinstance(getattr(self, nome), bool):
+                raise ValueError(f"{nome}: use verdadeiro ou falso.")
 
     def para_dict(self) -> dict[str, Any]:
         return {f.name: (str(getattr(self, f.name)) if f.name in DECIMAIS else getattr(self, f.name)) for f in fields(self)}

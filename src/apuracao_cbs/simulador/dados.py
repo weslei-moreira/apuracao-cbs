@@ -16,7 +16,7 @@ ARQUIVO_PARAMETROS = "simulador.json"
 def carregar_entradas(banco: Banco, raiz: str) -> Entradas:
     with closing(banco.conectar()) as con:
         estabelecimentos = con.execute(
-            "SELECT cnpj, nome, vende FROM imp_estabelecimentos WHERE raiz = ?", (raiz,)).fetchall()
+            "SELECT cnpj, nome, vende, ativo FROM imp_estabelecimentos WHERE raiz = ?", (raiz,)).fetchall()
         operacoes = tuple(
             Operacao(l["cnpj"], l["competencia"], l["natureza"], l["valor_bruto"], l["desconto"], l["icms"])
             for l in con.execute(
@@ -29,18 +29,29 @@ def carregar_entradas(banco: Banco, raiz: str) -> Entradas:
                 " WHERE raiz = ? ORDER BY id", (raiz,)))
     return Entradas(
         operacoes, compras,
-        frozenset(e["cnpj"] for e in estabelecimentos if e["vende"] == "S"),
+        frozenset(e["cnpj"] for e in estabelecimentos if e["vende"] == "S" and e["ativo"] != "N"),
         {e["cnpj"]: e["nome"] for e in estabelecimentos},
+        inativos=frozenset(e["cnpj"] for e in estabelecimentos if e["ativo"] == "N"),
     )
 
 
-def carregar_parametros(pasta: Path) -> Parametros:
-    """Parâmetros salvos; na falta (ou arquivo corrompido), os valores de exemplo."""
+def ler_parametros(pasta: Path) -> tuple[Parametros, str | None]:
+    """Parâmetros salvos e, se o arquivo existir mas estiver ilegível, um aviso (usa o exemplo)."""
     arquivo = Path(pasta) / ARQUIVO_PARAMETROS
+    if not arquivo.exists():
+        return Parametros.exemplo(), None
     try:
-        return Parametros.de_dict(json.loads(arquivo.read_text(encoding="utf-8")))
-    except (OSError, ValueError, TypeError):
-        return Parametros.exemplo()
+        dados = json.loads(arquivo.read_text(encoding="utf-8"))
+        if not isinstance(dados, dict):
+            raise ValueError("não é um objeto")
+        return Parametros.de_dict(dados), None
+    except (OSError, ValueError, TypeError, AttributeError, ArithmeticError):
+        return Parametros.exemplo(), (
+            "O arquivo de parâmetros salvos está ilegível; usei os valores de exemplo. Salve os parâmetros de novo.")
+
+
+def carregar_parametros(pasta: Path) -> Parametros:
+    return ler_parametros(pasta)[0]
 
 
 def salvar_parametros(pasta: Path, parametros: Parametros) -> None:

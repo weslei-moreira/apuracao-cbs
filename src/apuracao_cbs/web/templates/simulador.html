@@ -30,6 +30,7 @@
 <div class="aviso">Configure a conexão na página de <a href="/">Configuração</a> e importe a contabilidade antes de simular.</div>
 {% else %}
 <div class="sim">SIMULAÇÃO — não é a apuração oficial da CBS. O programa só calcula: as teses (tributar ou imunidade, leitura dos livros, critério de rateio) e as premissas abaixo são escolhas suas, a confirmar com o jurídico.</div>
+{% if aviso_arquivo %}<div class="erro" role="alert">{{ aviso_arquivo }}</div>{% endif %}
 {% if eh_exemplo %}<div class="aviso">Estes parâmetros são <strong>valores de exemplo</strong> (a alíquota de 8,8% é a do exemplo da Receita, não a de 2027). Troque todos pelos valores que o jurídico definir e salve.</div>{% endif %}
 
 <form method="post" action="/simulador/parametros">
@@ -71,7 +72,7 @@
   <summary>{{ c.rotulo }} — mês a mês e rateio</summary>
   {% if c.meses %}
   <table>
-    <thead><tr><th>Mês</th><th class="n">Base tributável</th><th class="n">Débito</th><th class="n">Créditos</th><th class="n">Razão</th><th class="n">Anulação</th><th class="n">Créditos líquidos</th><th class="n">Saldo inicial</th><th class="n">A pagar</th><th class="n">Saldo final</th></tr></thead>
+    <thead><tr><th>Mês</th><th class="n">Vendas tributáveis</th><th class="n">Débito</th><th class="n">Créditos</th><th class="n">Razão</th><th class="n">Anulação</th><th class="n">Créditos líquidos</th><th class="n">Saldo inicial</th><th class="n">A pagar</th><th class="n">Saldo final</th></tr></thead>
     <tbody>{% for m in c.meses %}
       <tr><td>{{ m.competencia }}</td><td class="n">{{ m.base_tributavel | reais }}</td><td class="n">{{ m.debito | reais }}</td><td class="n">{{ m.creditos | reais }}</td>
           <td class="n">{{ "%.2f" | format(m.razao * 100) | replace(".", ",") }}%</td><td class="n">{{ m.anulacao | reais }}</td><td class="n">{{ m.creditos_liquidos | reais }}</td>

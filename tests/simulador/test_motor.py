@@ -188,9 +188,14 @@ def test_criterio_b_cobra_das_unidades_que_geram_as_operacoes_imunes():
     assert sum(b.values()) == mes(sim, "B2").anulacao and b[LOJA] > b[IGREJA]   # no cenário B as vendas da loja também são imunes
 
 
-def test_criterio_b_sem_operacao_imune_cai_para_a_e_avisa():
-    sim = simular(entradas([op(LOJA, "tributada_exceto_livros", 500)], [compra(LOJA, "bem_servico_comum", 100)]), p(criterio_rateio="B"))
-    assert rateio(sim, "A") == {} or sum(rateio(sim, "A").values()) == 0   # anulação zero: nada a ratear
+def test_criterio_b_sempre_tem_peso_quando_ha_anulacao():
+    # anulação > 0 exige numerador > 0, e o numerador é exatamente o peso do critério B
+    sim = simular(entradas(BASE, COMPRAS), p(criterio_rateio="B"))
+    for codigo in CENARIOS:
+        for m in sim.cenarios[codigo].meses:
+            if m.anulacao > 0:
+                assert sum(l.anulacao for l in sim.cenarios[codigo].rateio if l.competencia == m.competencia) == m.anulacao
+                assert all(l.criterio == "B" for l in sim.cenarios[codigo].rateio)
 
 
 def test_rateio_so_aparece_quando_ha_anulacao():
@@ -214,3 +219,66 @@ def test_parametros_ida_e_volta_em_json_e_exemplo():
     original = p(fracao_credito_simples=Decimal("0.25"), periodo_inicio="2026-01", periodo_fim="2026-12")
     assert Parametros.de_dict(original.para_dict()) == original
     assert Parametros.exemplo().aliquota_cbs > 0 and Parametros.exemplo().eh_exemplo
+
+
+# ---------------- achados da revisão ----------------
+def test_aluguel_tributado_continua_tributado_na_tese_de_imunidade_das_vendas():
+    ops = [op(LOJA, "tributada_exceto_livros", 500), op(IGREJA, "aluguel_tributado", 1000), op(IGREJA, "aluguel_imune", 100)]
+    compras = [compra(LOJA, "bem_servico_comum", 1000), compra(IGREJA, "bem_servico_comum", 1000)]
+    sim = simular(entradas(ops, compras), p())
+    b = mes(sim, "B2")
+    assert reais(b.debito) == Decimal("100.00")          # só o aluguel tributado (1000 * 10%); a venda é imune
+    assert b.razao == Decimal(600) / Decimal(1600)       # imune (100) + vendas (500) sobre tudo (1600): o aluguel tributado fica fora do numerador
+    a = mes(sim, "A2")
+    assert reais(a.debito) == Decimal("150.00") and a.razao == Decimal(100) / Decimal(1600)
+    # no rateio B de B2 a igreja só recebe pelas operações imunes dela (o aluguel tributado não pesa)
+    pesos = {l.cnpj: l.anulacao for l in sim.cenarios["B2"].rateio}
+    assert pesos[LOJA] > pesos[IGREJA]
+
+
+def test_outras_operacoes_tributadas_tambem_nao_viram_imunes_em_b():
+    ops = [op(LOJA, "tributada_exceto_livros", 500), op(LOJA, "outras_operacoes", 500)]
+    sim = simular(entradas(ops, [compra(LOJA, "bem_servico_comum", 1000)]), p(outras_operacoes="tributada"))
+    assert reais(mes(sim, "B").debito) == Decimal("50.00") and mes(sim, "B").razao == Decimal(500) / Decimal(1000)
+
+
+def test_aviso_quando_nao_ha_loja_cadastrada():
+    sim = simular(entradas(BASE, COMPRAS, lojas=()), p())
+    assert any("vende" in a.lower() for a in sim.avisos)
+
+
+def test_aviso_de_cnpj_sem_cadastro_mesmo_com_cadastro_parcial():
+    estranho = "12345678000999"
+    sim = simular(entradas(BASE + [op(estranho, "livro", 1)], COMPRAS), p())
+    assert any("sem cadastro" in a for a in sim.avisos)
+
+
+def test_aviso_de_loja_inativa_com_dados():
+    e = Entradas(tuple(BASE), tuple(COMPRAS), frozenset(), {LOJA: "L", IGREJA: "I"}, inativos=frozenset({LOJA}))
+    assert any("inativ" in a.lower() for a in simular(e, p()).avisos)
+
+
+def test_aviso_de_credito_em_mes_sem_operacoes():
+    sim = simular(entradas([op(LOJA, "livro", 1, mes="2026-10")], [compra(LOJA, "bem_servico_comum", 100, mes="2026-11")]), p())
+    assert any("2026-11" in a and "sem operações" in a for a in sim.avisos)
+
+
+def test_aviso_de_aliquota_fora_da_faixa_usual():
+    assert any("faixa" in a for a in simular(entradas(BASE, COMPRAS), p(aliquota_cbs=Decimal("0.00088"))).avisos)
+    assert any("faixa" in a for a in simular(entradas(BASE, COMPRAS), p(aliquota_cbs=Decimal("0.88"))).avisos)
+    assert not any("faixa" in a for a in simular(entradas(BASE, COMPRAS), p(aliquota_cbs=Decimal("0.088"))).avisos)
+
+
+def test_periodo_invertido_e_erro_e_saldo_anterior_ao_periodo_gera_aviso():
+    with pytest.raises(ValueError, match="ordem"):
+        p(periodo_inicio="2026-12", periodo_fim="2026-11")
+    ops = BASE + [op(LOJA, "tributada_exceto_livros", 300, mes="2026-12")]
+    sim = simular(entradas(ops, COMPRAS), p(periodo_inicio="2026-12"))
+    assert any("anteriores a 2026-12" in a for a in sim.avisos)
+
+
+def test_booleanos_estritos():
+    with pytest.raises(ValueError):
+        p(excluir_icms_da_base="false")
+    with pytest.raises(ValueError):
+        p(eh_exemplo="sim")

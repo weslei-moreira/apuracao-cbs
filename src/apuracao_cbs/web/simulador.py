@@ -12,7 +12,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from apuracao_cbs.config.configuracao import carregar_configuracao
 from apuracao_cbs.dados.banco import Banco
-from apuracao_cbs.simulador.dados import carregar_entradas, carregar_parametros, salvar_parametros
+from apuracao_cbs.simulador.dados import carregar_entradas, carregar_parametros, ler_parametros, salvar_parametros
 from apuracao_cbs.simulador.motor import simular
 from apuracao_cbs.simulador.parametros import Parametros
 from apuracao_cbs.simulador.relatorio import relatorio_csv, relatorio_xlsx
@@ -60,9 +60,9 @@ def registrar_simulador(app: FastAPI, pasta_dados: Path, exigir_csrf: Callable[.
     def pagina(status: int = 200, erro: str | None = None, sucesso: str | None = None,
                digitado: dict[str, str] | None = None) -> HTMLResponse:
         r = raiz()
-        parametros = carregar_parametros(pasta_dados)
+        parametros, aviso_arquivo = ler_parametros(pasta_dados)
         contexto: dict = {"configurado": r is not None, "csrf_token": app.state.csrf_token, "erro": erro,
-                          "sucesso": sucesso, "eh_exemplo": parametros.eh_exemplo,
+                          "sucesso": sucesso, "aviso_arquivo": aviso_arquivo, "eh_exemplo": parametros.eh_exemplo,
                           "campos": digitado if digitado is not None else campos_do_formulario(parametros)}
         if r is not None:
             sim = simular(carregar_entradas(banco, r), parametros)
