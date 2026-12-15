@@ -7,6 +7,7 @@ httpx.MockTransport. Nenhuma credencial real é usada.
 from __future__ import annotations
 
 import base64
+import json
 import re
 import threading
 from typing import Literal
@@ -45,6 +46,7 @@ class ReceitaFalsa:
         self.arquivos_brutos: dict[str, bytes] = {}
         self._trava = threading.Lock()
         self.requisicoes: list[httpx.Request] = []
+        self.corpos: list[tuple[str, dict]] = []
         self._tokens: set[str] = set()
         self._sequencia = 0
 
@@ -72,7 +74,7 @@ class ReceitaFalsa:
             return _json(401, {"codigoErro": "NAO_AUTORIZADO", "mensagemErro": "consumidor inválido"})
         api, arg = m["api"], m["arg"]
         if req.method == "POST" and api in APIS_CONSULTA:
-            return self._abrir(api, arg)
+            return self._abrir(api, arg, req)
         if req.method == "GET" and api == "situacao":
             return self._situacao(arg)
         if req.method == "GET" and api == "download":
@@ -107,8 +109,17 @@ class ReceitaFalsa:
         auth = req.headers.get("authorization", "")
         return auth.startswith("Bearer ") and auth[7:] in self._tokens
 
-    def _abrir(self, api: str, cnpj: str) -> httpx.Response:
+    def _abrir(self, api: str, cnpj: str, req: httpx.Request) -> httpx.Response:
+        try:
+            corpo = json.loads(req.content or b"{}")
+        except ValueError:
+            corpo = None
+        if api == "pcont" and not (isinstance(corpo, dict) and corpo.get("pa") and corpo.get("opcaoPagamento")):
+            return _json(400, {"codigoErro": "REQUISICAO_INVALIDA", "mensagemErro": "corpo da requisição inválido"})
+        if api == "rad" and not (isinstance(corpo, dict) and isinstance(corpo.get("chaveDFE"), list) and corpo.get("opcaoPagamento")):
+            return _json(400, {"codigoErro": "REQUISICAO_INVALIDA", "mensagemErro": "corpo da requisição inválido"})
         with self._trava:
+            self.corpos.append((api, corpo if isinstance(corpo, dict) else {}))
             return self._abrir_travado(api, cnpj)
 
     def _abrir_travado(self, api: str, cnpj: str) -> httpx.Response:

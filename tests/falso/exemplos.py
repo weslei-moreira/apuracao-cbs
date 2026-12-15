@@ -24,3 +24,32 @@ def debito_valido(tiquete: str = "TQ-00000001") -> dict:
             }
         ],
     }
+
+
+def darf_pcont_valido(tiquete: str = "TQ-00000001") -> dict:
+    return {
+        "tiqueteSolicitacao": tiquete,
+        "cdRetorno": "DARF_GERADO",
+        "darf": {
+            "chavePIX": "chave-pix-ficticia",
+            "codigoBarras": "85870000001512345678901234567890123456789012",
+            "linkDarfPDF": "https://exemplo.invalido/darf/ficticio.pdf",
+        },
+        "informacoesPagamento": {
+            "dataVencimento": "2026-08-13",
+            "valorDarfPrincipal": 1500.75,
+            "valorDarfMulta": 25.10,
+            "valorDarfJuros": 10.25,
+            "valorDarfTotal": 1536.10,
+        },
+    }
+
+
+def darf_rad_valido(tiquete: str = "TQ-00000001") -> dict:
+    corpo = darf_pcont_valido(tiquete)
+    corpo["informacoesPagamento"] = {
+        "dataVencimento": "2026-08-13",
+        "valorDarfPrincipal": 115.55,
+        "valorDarfTotal": 115.55,
+    }
+    return corpo

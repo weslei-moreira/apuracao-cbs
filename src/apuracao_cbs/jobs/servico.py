@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from apuracao_cbs.config.configuracao import Configuracao
+from apuracao_cbs.darf.modelos import PedidoPcont, PedidoRad, ResultadoDarf, ler_resultado
 from apuracao_cbs.dados.arquivos import ArmazemArquivos
 from apuracao_cbs.dados.solicitacoes import RepositorioSolicitacoes, Solicitacao, dia_de
 from apuracao_cbs.rfb.cliente import ClienteReceita, Situacao
@@ -24,6 +25,7 @@ from apuracao_cbs.rfb.schemas import validar_retorno
 LIMITE_DIARIO = 4
 DIAS_DE_ROTINA = 7
 APIS_DE_CONSULTA = ("debitos", "creditos", "pagamentos", "recolhimentos")
+LIMITE_DARF = 10_000  # DARF não tem cota diária; o valor só satisfaz a reserva
 MAX_AVISOS = 5
 TAMANHO_AVISO = 200
 AVISO_INCERTA = (
@@ -75,11 +77,32 @@ class ServicoConsultas:
         reserva = self._repo.reservar(api, ambiente, cnpj, agora, LIMITE_DIARIO)
         if reserva is None:
             raise CotaExcedida("A cota de hoje desta consulta acabou. Ela zera à meia-noite.")
+        return self._enviar_reservado(
+            reserva, lambda: self._cliente.abrir_consulta(api), esgota_cota_no_429=True  # type: ignore[arg-type]
+        )
+
+    def abrir_darf(self, pedido: PedidoPcont | PedidoRad) -> Solicitacao:
+        """Pede o DARF à Receita. Não tem cota diária, mas recusa pedido idêntico em andamento."""
+        ambiente, cnpj = self._chave
+        api = "pcont" if isinstance(pedido, PedidoPcont) else "rad"
+        reserva = self._repo.reservar(
+            api, ambiente, cnpj, self._relogio(), LIMITE_DARF,
+            parametros=pedido.parametros(), unico_por_parametros=True,
+        )
+        if reserva is None:  # inalcançável com LIMITE_DARF, mas nunca seguir sem reserva
+            raise CotaExcedida("Muitos pedidos de DARF hoje.")
+        return self._enviar_reservado(
+            reserva, lambda: self._cliente.abrir_darf(api, pedido.corpo()), esgota_cota_no_429=False
+        )
+
+    def _enviar_reservado(self, reserva: Solicitacao, chamada, esgota_cota_no_429: bool) -> Solicitacao:
+        ambiente, cnpj = self._chave
         try:
-            tiquete = self._cliente.abrir_consulta(api)  # type: ignore[arg-type]
+            tiquete = chamada()
         except CotaExcedida:
             self._repo.liberar(reserva.id)
-            self._repo.marcar_esgotada(api, ambiente, cnpj, dia_de(agora))
+            if esgota_cota_no_429:
+                self._repo.marcar_esgotada(reserva.api, ambiente, cnpj, dia_de(reserva.aberta_em))
             raise
         except (CredenciaisAusentes, CredenciaisRecusadas, LimiteToken):
             self._repo.liberar(reserva.id)  # a Receita nem chegou a ver o pedido
@@ -88,6 +111,16 @@ class ServicoConsultas:
             self._repo.marcar_incerta(reserva.id, AVISO_INCERTA)
             raise
         return self._repo.confirmar_reserva(reserva.id, tiquete)
+
+    def resultado_darf(self, id: int) -> ResultadoDarf | None:
+        solicitacao = self.obter(id)
+        if solicitacao is None or solicitacao.api not in ("pcont", "rad") or not solicitacao.arquivo:
+            return None
+        try:
+            conteudo = self._armazem.ler(solicitacao.arquivo)
+        except (ValueError, OSError):
+            return None
+        return ler_resultado(conteudo) if isinstance(conteudo, dict) else None
 
     def atualizar(self, id: int) -> Solicitacao:
         solicitacao = self._repo.obter(id)

@@ -67,8 +67,15 @@ class ClienteReceita:
         return self._token.modo
 
     def abrir_consulta(self, api: ApiConsulta) -> str:
+        return self._abrir(api, {"urlRetorno": ""})
+
+    def abrir_darf(self, api: Literal["pcont", "rad"], corpo: dict) -> str:
+        """Pede a geração do DARF (PCONT ou RAD); o corpo vem validado de darf.modelos."""
+        return self._abrir(api, corpo)
+
+    def _abrir(self, api: str, corpo: dict) -> str:
         url = f"{self._config.url_base()}/{api}/{self._config.cnpj_base}"
-        resposta = self._enviar("POST", url, headers=self._autorizacao(), json={"urlRetorno": ""})
+        resposta = self._enviar("POST", url, headers=self._autorizacao(), json=corpo)
         self._conferir(resposta)
         return self._campo(resposta, "tiqueteSolicitacao")
 

@@ -27,3 +27,7 @@ class RespostaInesperada(ErroApuracao):
 
 class ArquivoIndisponivel(ErroApuracao):
     """O arquivo de retorno ainda não está disponível ou expirou."""
+
+
+class PedidoDuplicado(ErroApuracao):
+    """Já existe um pedido idêntico de DARF em andamento (ou de resultado incerto)."""

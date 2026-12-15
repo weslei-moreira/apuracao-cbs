@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
 from apuracao_cbs.dados.banco import Banco
+from apuracao_cbs.rfb.erros import PedidoDuplicado
 
 BRASILIA = timezone(timedelta(hours=-3))  # sem horário de verão desde 2019
 CAMPOS_ATUALIZAVEIS = {
@@ -76,7 +77,7 @@ class RepositorioSolicitacoes:
 
     def reservar(
         self, api: str, ambiente: str, cnpj_base: str, momento: datetime, limite: int,
-        parametros: str | None = None,
+        parametros: str | None = None, unico_por_parametros: bool = False,
     ) -> Solicitacao | None:
         """Reserva, de forma atômica, uma vaga da cota do dia. None se não houver vaga."""
         dia = dia_de(momento).isoformat()
@@ -93,6 +94,15 @@ class RepositorioSolicitacoes:
                     "SELECT COUNT(*) FROM solicitacoes WHERE api = ? AND ambiente = ? AND cnpj_base = ? AND dia = ?",
                     (api, ambiente, cnpj_base, dia),
                 ).fetchone()[0]
+                if unico_por_parametros and parametros is not None and con.execute(
+                    "SELECT 1 FROM solicitacoes WHERE api = ? AND ambiente = ? AND cnpj_base = ? AND parametros = ?"
+                    " AND situacao IN ('RESERVADA', 'PENDENTE', 'EM_PROCESSAMENTO', 'INCERTA') LIMIT 1",
+                    (api, ambiente, cnpj_base, parametros),
+                ).fetchone():
+                    raise PedidoDuplicado(
+                        "Já existe um pedido igual em andamento (ou de resultado incerto). "
+                        "Aguarde a resposta ou confira no portal antes de gerar outro."
+                    )
                 if esgotada or usadas >= limite:
                     con.execute("ROLLBACK")
                     return None
