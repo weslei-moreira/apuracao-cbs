@@ -1,0 +1,4 @@
+﻿cnpj;nome;tipo;vende;enquadramento_imunidade;ativo
+12345678000195;Igreja Matriz (exemplo);igreja;N;religiosa;S
+12345678000276;Livraria Exemplo;loja;S;nenhum;S
+12345678000357;Escola Exemplo;escola;N;educacao;S

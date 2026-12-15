@@ -1,0 +1,5 @@
+﻿cnpj;competencia;categoria;valor;fornecedor_cnpj;fornecedor_regime
+12345678000276;2026-11;bem_servico_comum;400,00;87654321000198;normal
+12345678000276;2026-11;imovel_aliquota_reduzida;100,00;;simples
+12345678000276;2026-11;livro;600,00;;
+12345678000195;2026-11;sem_credito;50,00;;desconhecido

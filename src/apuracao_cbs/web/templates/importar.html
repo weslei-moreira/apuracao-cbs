@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Apuração CBS — Importar contabilidade</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 62rem; margin: 2rem auto; padding: 0 1rem; color: #1b1b1b; }
+  table { border-collapse: collapse; width: 100%; margin-top: .5rem; }
+  th, td { border-bottom: 1px solid #ddd; padding: .4rem .5rem; text-align: left; vertical-align: top; font-size: .95rem; }
+  label { display: block; margin-top: .6rem; font-weight: 600; }
+  select, input[type=file] { font-size: 1rem; }
+  button { margin-top: .8rem; padding: .45rem .9rem; font-size: 1rem; cursor: pointer; }
+  .aviso { background: #fff7e0; border: 1px solid #e0c36a; padding: .75rem; margin-top: 1rem; }
+  .erro { background: #fde8e8; border: 1px solid #d98080; padding: .75rem; margin-top: 1rem; }
+  .ok { background: #e6f4ea; border: 1px solid #7fb98f; padding: .75rem; margin-top: 1rem; }
+  small { color: #555; font-weight: normal; }
+</style>
+</head>
+<body>
+<h1>Apuração CBS</h1>
+<nav><a href="/">Configuração</a> · <a href="/consultas">Consultas</a> · <a href="/darf">DARF</a> · <strong>Importar</strong></nav>
+<h2>Importar a contabilidade</h2>
+
+{% if erro %}<div class="erro" role="alert">{{ erro }}</div>{% endif %}
+{% if sucesso %}<div class="ok" role="status">{{ sucesso }}</div>{% endif %}
+{% for a in avisos %}<div class="aviso">{{ a }}</div>{% endfor %}
+{% if conflito %}<div class="aviso">Períodos já importados:
+  <ul>{% for tabela, periodos in conflito.items() %}<li>{{ tabela }}: {{ periodos | join(", ") }}</li>{% endfor %}</ul></div>{% endif %}
+
+{% if erros %}
+<table>
+  <thead><tr><th>Tabela</th><th>Linha</th><th>Coluna</th><th>Problema</th></tr></thead>
+  <tbody>{% for e in erros %}<tr><td>{{ e.tabela }}</td><td>Linha {{ e.linha }}</td><td>{{ e.coluna }}</td><td>{{ e.mensagem }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+
+{% if not configurado %}
+<div class="aviso">Configure a conexão (ambiente, CNPJ base e credencial) na página de <a href="/">Configuração</a> antes de importar.</div>
+{% else %}
+<div class="aviso">O programa só lê arquivos: exporte da sua contabilidade para os formatos abaixo. Dízimos e ofertas não entram (não são operação).
+Enquanto houver erro, <strong>nada é gravado</strong>.</div>
+
+<form method="post" action="/importar" enctype="multipart/form-data" onsubmit="this.querySelector('button[value=importar]').disabled = true;">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="arquivo">Arquivo <small>(.csv com “;” ou .xlsx com uma aba por tabela; até 10 MB)</small></label>
+  <input id="arquivo" type="file" name="arquivo" accept=".csv,.xlsx" required>
+  <label for="tabela">Tabela <small>(só para CSV; “Automática” usa o nome do arquivo, como operacoes_saida.csv)</small></label>
+  <select id="tabela" name="tabela">
+    <option value="auto">Automática (pelo nome do arquivo)</option>
+    {% for nome, d in datasets.items() %}<option value="{{ nome }}">{{ d.rotulo }}</option>{% endfor %}
+  </select>
+  <label><small><input type="checkbox" name="substituir" value="sim"> Substituir períodos já importados (Substituir)</small></label>
+  <button type="submit" name="acao" value="validar">Só validar</button>
+  <button type="submit" name="acao" value="importar">Importar</button>
+</form>
+
+<h3>Modelos e exemplos</h3>
+<table>
+  <thead><tr><th>Tabela</th><th>Para quê</th><th>Modelo (em branco)</th><th>Exemplo fictício</th><th>Já importado</th></tr></thead>
+  <tbody>
+  {% for nome, d in datasets.items() %}
+    <tr><td>{{ d.rotulo }}<br><small>{{ d.nomes | join("; ") }}</small></td><td>{{ d.descricao }}</td>
+        <td><a href="/importar/modelo/{{ nome }}.csv">CSV</a></td><td><a href="/importar/exemplo/{{ nome }}.csv">CSV</a></td>
+        <td>{{ contagens[nome] }} linha(s)</td></tr>
+  {% endfor %}
+    <tr><td>As 4 tabelas em uma planilha</td><td>Uma aba por tabela</td>
+        <td><a href="/importar/modelo/contabilidade.xlsx">xlsx</a></td><td><a href="/importar/exemplo/contabilidade.xlsx">xlsx</a></td><td></td></tr>
+  </tbody>
+</table>
+
+<h3>Histórico de importações</h3>
+<table>
+  <thead><tr><th>Quando</th><th>Arquivo</th><th>Tabela</th><th>Linhas</th><th></th></tr></thead>
+  <tbody>
+  {% for h in historico %}<tr><td>{{ h.quando }}</td><td>{{ h.arquivo }}</td><td>{{ h.tabela }}</td><td>{{ h.linhas }}</td><td>{% if h.substituiu %}substituiu períodos{% endif %}</td></tr>
+  {% else %}<tr><td colspan="5">Nenhuma importação ainda.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endif %}
+</body>
+</html>

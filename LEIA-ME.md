@@ -39,3 +39,16 @@ Testes automáticos (não usam a rede nem credencial real):
 .\.venv\Scripts\python.exe -m pip install -e ".[teste]"
 .\.venv\Scripts\python.exe -m pytest -q
 ```
+
+## Importar a contabilidade
+
+O programa só lê arquivos. Exporte da sua contabilidade para os formatos de `modelos-importacao/` (CSV com `;` ou uma planilha `.xlsx` com uma aba por tabela) e envie na página **Importar**:
+
+| Tabela | Para quê |
+|---|---|
+| `estabelecimentos` | Cadastro dos CNPJs: tipo, se vende (S/N) e enquadramento de imunidade |
+| `operacoes_saida` | Vendas e receitas por CNPJ, mês e natureza |
+| `compras_creditaveis` | Compras com chance de crédito, por CNPJ, mês e categoria |
+| `lancamentos_cbs` | Débitos, créditos, pagamentos e estornos de CBS na contabilidade |
+
+Cada tabela tem modelo em branco e exemplo fictício (os CNPJs dos exemplos são inventados, mas têm dígitos verificadores válidos, porque o importador os confere). Enquanto houver erro, nada é gravado; reimportar um mês já importado pede confirmação.
