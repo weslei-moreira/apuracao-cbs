@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Apuração CBS — Simulador</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 72rem; margin: 2rem auto; padding: 0 1rem; color: #1b1b1b; }
+  table { border-collapse: collapse; width: 100%; margin-top: .5rem; }
+  th, td { border-bottom: 1px solid #ddd; padding: .35rem .5rem; text-align: left; font-size: .92rem; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  label { display: block; font-weight: 600; font-size: .9rem; margin-top: .5rem; }
+  input[type=text], select { padding: .3rem; font-size: .95rem; width: 100%; box-sizing: border-box; }
+  .grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .5rem 1.2rem; }
+  button { margin-top: .8rem; padding: .45rem .9rem; font-size: 1rem; cursor: pointer; }
+  .aviso { background: #fff7e0; border: 1px solid #e0c36a; padding: .75rem; margin-top: 1rem; }
+  .sim { background: #fde8e8; border: 1px solid #d98080; padding: .75rem; margin-top: 1rem; font-weight: 600; }
+  .erro { background: #fde8e8; border: 1px solid #d98080; padding: .75rem; margin-top: 1rem; }
+  .ok { background: #e6f4ea; border: 1px solid #7fb98f; padding: .75rem; margin-top: 1rem; }
+  small { color: #555; font-weight: normal; } details { margin-top: .6rem; }
+</style>
+</head>
+<body>
+<h1>Apuração CBS</h1>
+<nav><a href="/">Configuração</a> · <a href="/consultas">Consultas</a> · <a href="/darf">DARF</a> · <a href="/importar">Importar</a> · <a href="/estabelecimentos">Estabelecimentos</a> · <a href="/conciliacao">Conciliação</a> · <strong>Simulador</strong></nav>
+<h2>Simulador dos cenários A, A2, B e B2</h2>
+{% if erro %}<div class="erro" role="alert">{{ erro }}</div>{% endif %}
+{% if sucesso %}<div class="ok" role="status">{{ sucesso }}</div>{% endif %}
+{% if not configurado %}
+<div class="aviso">Configure a conexão na página de <a href="/">Configuração</a> e importe a contabilidade antes de simular.</div>
+{% else %}
+<div class="sim">SIMULAÇÃO — não é a apuração oficial da CBS. O programa só calcula: as teses (tributar ou imunidade, leitura dos livros, critério de rateio) e as premissas abaixo são escolhas suas, a confirmar com o jurídico.</div>
+{% if eh_exemplo %}<div class="aviso">Estes parâmetros são <strong>valores de exemplo</strong> (a alíquota de 8,8% é a do exemplo da Receita, não a de 2027). Troque todos pelos valores que o jurídico definir e salve.</div>{% endif %}
+
+<form method="post" action="/simulador/parametros">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="grade">
+    <label>Alíquota da CBS (%) <small>(8,8 = 8,8%)</small><input type="text" name="aliquota_pct" value="{{ campos.aliquota_pct }}"></label>
+    <label>Preço <select name="modo_preco"><option value="repasse"{% if campos.modo_preco == "repasse" %} selected{% endif %}>Repasse: a CBS é somada ao preço</option><option value="mantido"{% if campos.modo_preco == "mantido" %} selected{% endif %}>Mantido: a CBS sai de dentro do preço</option></select></label>
+    <label>Livros na anulação <select name="leitura_livros"><option value="R1"{% if campos.leitura_livros == "R1" %} selected{% endif %}>R1: livros no denominador</option><option value="R2"{% if campos.leitura_livros == "R2" %} selected{% endif %}>R2: livros fora do numerador e do denominador</option></select></label>
+    <label>“Outras operações” <select name="outras_operacoes"><option value="imune"{% if campos.outras_operacoes == "imune" %} selected{% endif %}>Tratar como imunes</option><option value="tributada"{% if campos.outras_operacoes == "tributada" %} selected{% endif %}>Tratar como tributadas</option></select></label>
+    <label>Rateio gerencial da anulação <select name="criterio_rateio"><option value="B"{% if campos.criterio_rateio == "B" %} selected{% endif %}>B: pelas unidades que geram operações imunes</option><option value="A"{% if campos.criterio_rateio == "A" %} selected{% endif %}>A: pelo crédito de cada CNPJ</option></select></label>
+    <label>Alíquota reduzida (imóveis), % da normal<input type="text" name="fator_reduzida_pct" value="{{ campos.fator_reduzida_pct }}"></label>
+    <label>Compras de fornecedor de regime desconhecido que geram crédito (%)<input type="text" name="fracao_desconhecido_pct" value="{{ campos.fracao_desconhecido_pct }}"></label>
+    <label>Compras de fornecedor do Simples que geram crédito (%)<input type="text" name="fracao_simples_pct" value="{{ campos.fracao_simples_pct }}"></label>
+    <label>Compras de MEI que geram crédito (%)<input type="text" name="fracao_mei_pct" value="{{ campos.fracao_mei_pct }}"></label>
+    <label>Parte da compra que é base de CBS (%) <small>(sem ICMS/ISS)</small><input type="text" name="base_compras_pct" value="{{ campos.base_compras_pct }}"></label>
+    <label>Período, de <small>(AAAA-MM)</small><input type="text" name="periodo_inicio" value="{{ campos.periodo_inicio }}" placeholder="2026-01"></label>
+    <label>Período, até <small>(AAAA-MM)</small><input type="text" name="periodo_fim" value="{{ campos.periodo_fim }}" placeholder="2026-12"></label>
+    <label><input type="checkbox" name="excluir_icms" value="sim"{% if campos.excluir_icms == "sim" %} checked{% endif %}> Tirar o ICMS da base das vendas</label>
+  </div>
+  <button type="submit">Salvar parâmetros</button>
+</form>
+
+{% for a in sim.avisos %}<div class="aviso">{{ a }}</div>{% endfor %}
+
+<h3>Comparativo dos quatro cenários</h3>
+<table>
+  <thead><tr><th>Cenário</th><th class="n">Débito</th><th class="n">Créditos brutos</th><th class="n">Anulação</th><th class="n">Créditos líquidos</th><th class="n">A pagar</th><th class="n">Saldo credor final</th><th class="n">A pagar frente ao A</th></tr></thead>
+  <tbody>{% for c in cenarios %}
+    <tr><td>{{ c.rotulo }}</td><td class="n">{{ c.totais.debito | reais }}</td><td class="n">{{ c.totais.creditos | reais }}</td><td class="n">{{ c.totais.anulacao | reais }}</td>
+        <td class="n">{{ c.totais.creditos_liquidos | reais }}</td><td class="n"><strong>{{ c.totais.a_pagar | reais }}</strong></td>
+        <td class="n">{{ c.totais.saldo_credor_final | reais }}</td><td class="n">{{ (c.totais.a_pagar - base_a_pagar) | reais }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+<p><small>O crédito do mês paga o débito do mês e dos meses seguintes, nunca o de meses anteriores. Saldo credor só vira dinheiro se o ressarcimento for pago. Anulação: mensal, sobre todos os créditos do CNPJ inteiro (Decreto 12.955/2026, art. 52, § 1º). O total à Receita é o mesmo nos dois critérios de rateio; o critério só distribui o custo entre as unidades.</small></p>
+<p><a href="/simulador/relatorio.xlsx">Baixar planilha (.xlsx)</a> · <a href="/simulador/relatorio.csv">Baixar CSV</a></p>
+
+{% for c in cenarios %}
+<details>
+  <summary>{{ c.rotulo }} — mês a mês e rateio</summary>
+  {% if c.meses %}
+  <table>
+    <thead><tr><th>Mês</th><th class="n">Base tributável</th><th class="n">Débito</th><th class="n">Créditos</th><th class="n">Razão</th><th class="n">Anulação</th><th class="n">Créditos líquidos</th><th class="n">Saldo inicial</th><th class="n">A pagar</th><th class="n">Saldo final</th></tr></thead>
+    <tbody>{% for m in c.meses %}
+      <tr><td>{{ m.competencia }}</td><td class="n">{{ m.base_tributavel | reais }}</td><td class="n">{{ m.debito | reais }}</td><td class="n">{{ m.creditos | reais }}</td>
+          <td class="n">{{ "%.2f" | format(m.razao * 100) | replace(".", ",") }}%</td><td class="n">{{ m.anulacao | reais }}</td><td class="n">{{ m.creditos_liquidos | reais }}</td>
+          <td class="n">{{ m.saldo_inicial | reais }}</td><td class="n">{{ m.a_pagar | reais }}</td><td class="n">{{ m.saldo_final | reais }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<p>Sem meses neste cenário.</p>{% endif %}
+  {% if c.rateio %}
+  <table>
+    <thead><tr><th>Mês</th><th>CNPJ</th><th>Nome</th><th class="n">Anulação rateada</th><th>Critério</th></tr></thead>
+    <tbody>{% for r in c.rateio %}<tr><td>{{ r.competencia }}</td><td>{{ r.cnpj }}</td><td>{{ r.nome or "" }}</td><td class="n">{{ r.anulacao | reais }}</td><td>{{ r.criterio }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+</details>
+{% endfor %}
+{% endif %}
+</body>
+</html>

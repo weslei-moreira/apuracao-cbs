@@ -27,6 +27,7 @@ from apuracao_cbs.web.conciliacao import registrar_conciliacao
 from apuracao_cbs.web.consultas import registrar_consultas
 from apuracao_cbs.web.darf import registrar_darf
 from apuracao_cbs.web.importar import registrar_importar
+from apuracao_cbs.web.simulador import registrar_simulador
 from apuracao_cbs.rfb.erros import (
     CredenciaisAusentes,
     CredenciaisRecusadas,
@@ -157,4 +158,5 @@ def criar_app(
     )
     registrar_importar(app, pasta_dados, exigir_origem_e_token)
     registrar_conciliacao(app, pasta_dados, exigir_origem_e_token, relogio or (lambda: datetime.now(timezone.utc)))
+    registrar_simulador(app, pasta_dados, exigir_origem_e_token)
     return app
