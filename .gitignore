@@ -3,7 +3,7 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 .superpowers/
-dados/
+/dados/
 *.db
 *.sqlite
 .env

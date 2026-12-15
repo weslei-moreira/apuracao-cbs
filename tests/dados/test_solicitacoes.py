@@ -1,0 +1,93 @@
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+
+from apuracao_cbs.dados.banco import Banco
+from apuracao_cbs.dados.solicitacoes import RepositorioSolicitacoes
+
+BRASILIA = timezone(timedelta(hours=-3))
+AMB, CNPJ = "prr-apuracao-cbs", "12345678"
+
+
+@pytest.fixture
+def repo(tmp_path):
+    return RepositorioSolicitacoes(Banco(tmp_path / "dados.db"))
+
+
+def momento(dia=15, hora=10, minuto=0):
+    return datetime(2026, 12, dia, hora, minuto, tzinfo=BRASILIA)
+
+
+def test_criar_e_obter(repo):
+    s = repo.criar("debitos", AMB, CNPJ, "TQ-1", momento())
+    assert s.situacao == "PENDENTE" and s.arquivo is None and s.baixada_em is None
+    assert repo.obter(s.id) == s
+    assert repo.obter(999) is None
+
+
+def test_tiquete_repetido_devolve_o_mesmo(repo):
+    a = repo.criar("debitos", AMB, CNPJ, "TQ-1", momento())
+    b = repo.criar("debitos", AMB, CNPJ, "TQ-1", momento())
+    assert a.id == b.id
+    assert len(repo.listar(AMB, CNPJ)) == 1
+
+
+def test_contar_do_dia_respeita_meia_noite_de_brasilia(repo):
+    repo.criar("debitos", AMB, CNPJ, "TQ-1", momento(15, 23, 59))
+    repo.criar("debitos", AMB, CNPJ, "TQ-2", momento(16, 0, 1))
+    assert repo.contar_do_dia("debitos", AMB, CNPJ, date(2026, 12, 15)) == 1
+    assert repo.contar_do_dia("debitos", AMB, CNPJ, date(2026, 12, 16)) == 1
+
+
+def test_dia_e_calculado_em_brasilia_mesmo_com_hora_utc(repo):
+    # 02:30 UTC de 16/12 é 23:30 de 15/12 em Brasília
+    repo.criar("debitos", AMB, CNPJ, "TQ-1", datetime(2026, 12, 16, 2, 30, tzinfo=timezone.utc))
+    assert repo.contar_do_dia("debitos", AMB, CNPJ, date(2026, 12, 15)) == 1
+
+
+def test_contagem_separa_api_ambiente_e_cnpj(repo):
+    repo.criar("debitos", AMB, CNPJ, "TQ-1", momento())
+    repo.criar("creditos", AMB, CNPJ, "TQ-2", momento())
+    repo.criar("debitos", "apuracao-cbs", CNPJ, "TQ-3", momento())
+    repo.criar("debitos", AMB, "87654321", "TQ-4", momento())
+    assert repo.contar_do_dia("debitos", AMB, CNPJ, date(2026, 12, 15)) == 1
+
+
+def test_pendentes_e_atualizar(repo):
+    a = repo.criar("debitos", AMB, CNPJ, "TQ-1", momento())
+    b = repo.criar("creditos", AMB, CNPJ, "TQ-2", momento())
+    repo.atualizar(b.id, situacao="EM_PROCESSAMENTO")
+    c = repo.criar("pagamentos", AMB, CNPJ, "TQ-3", momento())
+    repo.atualizar(c.id, situacao="CONCLUIDA")
+    assert {s.tiquete for s in repo.pendentes(AMB, CNPJ)} == {"TQ-1", "TQ-2"}
+    assert repo.atualizar(a.id, situacao="ERRO", codigo_erro="X", mensagem_erro="falhou").codigo_erro == "X"
+
+
+def test_listar_mais_recentes_primeiro(repo):
+    repo.criar("debitos", AMB, CNPJ, "TQ-1", momento(15, 9))
+    repo.criar("debitos", AMB, CNPJ, "TQ-2", momento(15, 11))
+    assert [s.tiquete for s in repo.listar(AMB, CNPJ)] == ["TQ-2", "TQ-1"]
+
+
+def test_esgotada_so_vale_no_dia(repo):
+    repo.marcar_esgotada("debitos", AMB, CNPJ, date(2026, 12, 15))
+    assert repo.esta_esgotada("debitos", AMB, CNPJ, date(2026, 12, 15))
+    assert not repo.esta_esgotada("debitos", AMB, CNPJ, date(2026, 12, 16))
+    assert not repo.esta_esgotada("creditos", AMB, CNPJ, date(2026, 12, 15))
+
+
+def test_ultima_concluida(repo):
+    assert repo.ultima_concluida("debitos", AMB, CNPJ) is None
+    a = repo.criar("debitos", AMB, CNPJ, "TQ-1", momento(10))
+    b = repo.criar("debitos", AMB, CNPJ, "TQ-2", momento(12))
+    repo.criar("debitos", AMB, CNPJ, "TQ-3", momento(14))  # pendente: não conta
+    repo.atualizar(a.id, situacao="CONCLUIDA")
+    repo.atualizar(b.id, situacao="CONCLUIDA")
+    assert repo.ultima_concluida("debitos", AMB, CNPJ) == momento(12)
+
+
+def test_banco_persiste_entre_conexoes(tmp_path):
+    caminho = tmp_path / "dados.db"
+    RepositorioSolicitacoes(Banco(caminho)).criar("debitos", AMB, CNPJ, "TQ-1", momento())
+    novo = RepositorioSolicitacoes(Banco(caminho))
+    assert [s.tiquete for s in novo.listar(AMB, CNPJ)] == ["TQ-1"]
