@@ -3,15 +3,28 @@ APURAÇÃO CBS — programa local para a apuração assistida da CBS (Receita Fe
 COMO USAR
 1. Extraia TODA a pasta do arquivo .zip (não rode de dentro do zip).
 2. Dê dois cliques em ApuracaoCBS.exe. Abre uma janela preta e, em seguida, o navegador.
-3. Na tela "Configuração", informe o CNPJ base, o ID e o Secret da credencial
-   (gerada em "Gerar Credencial de Acesso para API", no Portal Serviços da Receita
-   Federal ou em consumo.tributos.gov.br) e clique em "Testar conexão".
+3. Na tela "Configuração", COMECE PELA "Produção restrita (testes)". Informe o CNPJ base,
+   o ID e o Secret da credencial (gerada em "Gerar Credencial de Acesso para API", no
+   Portal Serviços da Receita Federal ou em consumo.tributos.gov.br) e clique em
+   "Testar conexão". Na "Produção", cada consulta gasta a cota do dia (4 por API) e o DARF
+   gerado é real.
 4. Para encerrar, feche a janela preta.
+
+ATENÇÃO: esta versão ainda NÃO foi validada contra a Receita real (só contra um servidor
+simulado). Confira os resultados antes de depender deles.
+Não use em servidor de terminal compartilhado, nem em pasta de rede ou OneDrive.
+O endereço que a janela preta mostra contém uma chave desta execução: não o compartilhe.
 
 AVISO DO WINDOWS
 Como o programa não tem assinatura digital, o Windows pode mostrar "O Windows protegeu
 seu computador". Clique em "Mais informações" e depois em "Executar assim mesmo".
-Confira antes a origem do arquivo com quem o enviou.
+Confira antes a origem do arquivo e o código SHA-256 informado por quem o enviou
+(no PowerShell:  Get-FileHash ApuracaoCBS.exe -Algorithm SHA256).
+Se o antivírus bloquear, peça à TI para liberar pelo SHA-256 do ApuracaoCBS.exe, e não
+pela pasta inteira.
+
+MAIS DETALHES
+Veja GUIA-DO-USUARIO.md nesta pasta.
 
 ONDE FICAM OS DADOS
 - Dados e arquivos baixados: %LOCALAPPDATA%\apuracao-cbs (cole isso na barra do Explorador).

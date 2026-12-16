@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import os
+import secrets
 import socket
+import ssl
+import sys
+import tempfile
 import sqlite3
 import threading
 import webbrowser
@@ -61,6 +66,19 @@ def _porta_em_uso(porta: int) -> bool:
     return False
 
 
+TELAS_OBRIGATORIAS = {"configuracao", "consultas", "darf", "darf_detalhe", "importar",
+                      "estabelecimentos", "conciliacao", "simulador"}
+DEPENDENCIAS = ("fastapi", "uvicorn", "httpx", "certifi", "jinja2", "jsonschema", "openpyxl", "defusedxml",
+                "pydantic", "keyring", "python_multipart")
+
+
+def _pasta(texto: str) -> Path:
+    caminho = Path(texto).expanduser().resolve()
+    if caminho.exists() and not caminho.is_dir():
+        raise argparse.ArgumentTypeError("esse caminho é um arquivo, não uma pasta")
+    return caminho
+
+
 def diagnostico(pasta: Path) -> int:
     """Confere o que o pacote precisa para funcionar (útil para suporte). Não grava credenciais."""
     def verificar(nome: str, teste) -> bool:
@@ -74,33 +92,65 @@ def diagnostico(pasta: Path) -> int:
 
     def telas() -> str:
         modelos = Path(__file__).parent / "web" / "templates"
-        arquivos = sorted(p.name for p in modelos.glob("*.html"))
-        if len(arquivos) < 8:
-            raise FileNotFoundError(f"só {len(arquivos)} telas encontradas em {modelos}")
-        return f"{len(arquivos)} telas"
+        presentes = {p.stem for p in modelos.glob("*.html")}
+        faltam = sorted(TELAS_OBRIGATORIAS - presentes)
+        if faltam:
+            raise FileNotFoundError("faltam as telas: " + ", ".join(faltam))
+        return f"{len(presentes)} telas"
 
     def schemas() -> str:
         for api in ("debitos", "creditos", "pagamentos", "recolhimentos", "pcont", "rad"):
             carregar_schema(api)
         return "6 schemas oficiais"
 
+    def dependencias() -> str:
+        for modulo in DEPENDENCIAS:
+            importlib.import_module(modulo)
+        return f"{len(DEPENDENCIAS)} módulos"
+
+    def certificados() -> str:
+        import certifi
+
+        ssl.create_default_context(cafile=certifi.where())
+        return "certificados da Receita acessíveis (certifi)"
+
     def cofre() -> str:
         import keyring
 
-        return type(keyring.get_keyring()).__name__
+        nome = type(keyring.get_keyring()).__name__
+        if sys.platform == "win32" and "WinVault" not in nome:
+            raise RuntimeError(f"o Cofre de Credenciais do Windows não está ativo (backend: {nome})")
+        return nome
+
+    def aplicativo() -> str:
+        from fastapi.testclient import TestClient
+
+        from apuracao_cbs.config.cofre import CofreMemoria
+
+        with tempfile.TemporaryDirectory() as temporaria:
+            cliente = TestClient(criar_app(Path(temporaria), CofreMemoria(), lambda c, k: None),
+                                 base_url=f"http://{HOST}:8765")
+            for rota in ("/", "/simulador", "/importar/exemplo/contabilidade.xlsx"):
+                resposta = cliente.get(rota)
+                if resposta.status_code != 200:
+                    raise RuntimeError(f"{rota} respondeu {resposta.status_code}")
+        return "telas e planilha de exemplo respondem"
 
     def gravavel() -> str:
-        pasta.mkdir(parents=True, exist_ok=True)
-        teste = pasta / ".diagnostico"
-        teste.write_text("ok", encoding="utf-8")
-        teste.unlink()
+        if not pasta.exists():
+            return f"{pasta} (ainda não existe; será criada ao iniciar)"
+        with tempfile.NamedTemporaryFile(dir=pasta):
+            pass
         return str(pasta)
 
     print(f"Apuração CBS {__version__} — diagnóstico")
     resultados = [
         verificar("Telas", telas),
         verificar("Schemas da Receita", schemas),
+        verificar("Dependências", dependencias),
+        verificar("Certificados", certificados),
         verificar("Cofre de credenciais", cofre),
+        verificar("Aplicativo", aplicativo),
         verificar("Pasta de dados", gravavel),
         verificar("SQLite", lambda: sqlite3.sqlite_version),
     ]
@@ -113,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
     analisador.add_argument("--diagnostico", action="store_true", help="confere o pacote e sai")
     analisador.add_argument("--sem-navegador", action="store_true", help="não abre o navegador sozinho")
     analisador.add_argument("--porta", type=_porta, help="porta local (padrão: uma livre)")
-    analisador.add_argument("--pasta-dados", type=Path, help="pasta dos dados (padrão: %%LOCALAPPDATA%%\\apuracao-cbs)")
+    analisador.add_argument("--pasta-dados", type=_pasta, help="pasta dos dados (padrão: %%LOCALAPPDATA%%\\apuracao-cbs)")
     args = analisador.parse_args(argv)
     if args.versao:
         print(f"apuracao-cbs {__version__}")
@@ -126,11 +176,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.porta and _porta_em_uso(porta):
         print(f"A porta {porta} já está em uso. Feche o outro programa ou escolha outra com --porta.")
         return 1
-    url = f"http://{HOST}:{porta}/"
-    app = criar_app(pasta, CofreWindows(), fabrica)
-    print(f"Apuração CBS {__version__} rodando em {url}")
-    print(f"Dados em: {pasta}")
-    print("Para encerrar, feche esta janela.")
+    chave = secrets.token_urlsafe(24)  # só quem recebe esta chave (o navegador aberto aqui) usa a tela
+    url = f"http://{HOST}:{porta}/?chave={chave}"
+    app = criar_app(pasta, CofreWindows(), fabrica, chave_acesso=chave)
+    print(f"Apuração CBS {__version__} rodando. Se o navegador não abrir, use este endereço:", flush=True)
+    print(f"  {url}", flush=True)
+    print(f"Dados em: {pasta}", flush=True)
+    print("Não compartilhe este endereço. Para encerrar, feche esta janela.", flush=True)
     if not args.sem_navegador:
         _agendar_navegador(url)
     uvicorn.run(app, host=HOST, port=porta, log_level="warning")

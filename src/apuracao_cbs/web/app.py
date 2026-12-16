@@ -7,10 +7,10 @@ import secrets
 from datetime import datetime, timezone
 from collections.abc import Callable
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -48,10 +48,30 @@ def criar_app(
     cofre: Cofre,
     fabrica_cliente: FabricaCliente,
     relogio: Callable[[], datetime] | None = None,
+    chave_acesso: str | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Apuração CBS", docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.state.csrf_token = secrets.token_urlsafe(32)
+
+    if chave_acesso:
+        @app.middleware("http")
+        async def exigir_chave_de_acesso(request: Request, call_next):
+            """Só quem abriu o programa (e recebeu a chave desta execução) usa a tela: outro usuário do
+            mesmo computador, mesmo chamando 127.0.0.1, recebe 403. A chave vira cookie HttpOnly."""
+            enviada = request.query_params.get("chave")
+            if enviada is not None:
+                if not hmac.compare_digest(enviada.encode(), chave_acesso.encode()):
+                    return PlainTextResponse("Acesso negado.", status_code=403)
+                resto = urlencode([(k, v) for k, v in request.query_params.multi_items() if k != "chave"])
+                resposta = RedirectResponse(request.url.path + (f"?{resto}" if resto else ""), status_code=303)
+                resposta.set_cookie("acesso", chave_acesso, httponly=True, samesite="strict", path="/")
+                return resposta
+            if not hmac.compare_digest(request.cookies.get("acesso", "").encode(), chave_acesso.encode()):
+                return PlainTextResponse(
+                    "Acesso negado. Abra o programa pelo atalho ou pelo endereço que ele mostra na janela.",
+                    status_code=403)
+            return await call_next(request)
     clientes: dict[tuple, ClienteReceita] = {}
 
     def cliente_para(config: Configuracao, cred: Credenciais) -> ClienteReceita:

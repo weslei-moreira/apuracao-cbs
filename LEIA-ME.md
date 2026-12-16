@@ -61,6 +61,6 @@ Requisitos: Windows, Python 3.12 ou mais novo. Na raiz do projeto:
 powershell -ExecutionPolicy Bypass -File empacotar\montar-pacote.ps1
 ```
 
-O script instala as dependências, gera `dist\ApuracaoCBS\` (pasta com o `.exe`, sem arquivo único, para reduzir alarmes de antivírus), roda `ApuracaoCBS.exe --diagnostico` e só então cria `dist\ApuracaoCBS.zip`. O executável não tem assinatura digital; se a sua organização tiver um certificado de assinatura de código, assine `ApuracaoCBS.exe` antes de distribuir.
+O script usa o `.venv` do projeto (ou cria um ambiente próprio em `build\venv-empacotar`, sem mexer no Python global), instala as dependências, gera `dist\ApuracaoCBS\` (pasta com o `.exe`, sem arquivo único, para reduzir alarmes de antivírus), roda `ApuracaoCBS.exe --diagnostico` (numa pasta temporária) e só então cria `dist\ApuracaoCBS.zip` e `dist\ApuracaoCBS.zip.sha256` com o SHA-256 do zip e do `.exe`: divulgue esse código junto com o arquivo. Um zip antigo é apagado no início, para nunca sobrar um pacote de outra compilação. O executável não tem assinatura digital; se a sua organização tiver um certificado de assinatura de código, assine `ApuracaoCBS.exe` antes de distribuir.
 
 Opções do programa: `--versao`, `--diagnostico`, `--porta N`, `--sem-navegador`, `--pasta-dados CAMINHO`.

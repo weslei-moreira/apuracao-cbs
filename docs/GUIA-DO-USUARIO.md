@@ -24,7 +24,9 @@ Programa local, para Windows, que ajuda entidades a acompanhar a **apuração as
 2. Dê dois cliques em `ApuracaoCBS.exe`. Abre uma janela preta e, depois, o navegador.
 3. Para encerrar, feche a janela preta.
 
-Se o Windows mostrar "O Windows protegeu seu computador" (o programa não tem assinatura digital), clique em **Mais informações** e **Executar assim mesmo**, depois de conferir a origem do arquivo.
+Se o Windows mostrar "O Windows protegeu seu computador" (o programa não tem assinatura digital), clique em **Mais informações** e **Executar assim mesmo**, depois de conferir a origem do arquivo **e o código SHA-256** informado por quem o enviou (no PowerShell: `Get-FileHash ApuracaoCBS.exe -Algorithm SHA256`).
+
+A janela preta mostra um endereço com uma **chave desta execução**. Só o navegador aberto por ela consegue usar a tela; **não compartilhe esse endereço**. Não use o programa em servidor de terminal compartilhado (RDS/Citrix), nem com a pasta de dados em rede ou no OneDrive.
 
 ## Primeiros passos (nesta ordem)
 
@@ -48,11 +50,11 @@ Se o Windows mostrar "O Windows protegeu seu computador" (o programa não tem as
 
 - Dados e arquivos baixados: `%LOCALAPPDATA%\apuracao-cbs` (cole isso na barra do Explorador de Arquivos).
 - Para fazer **cópia de segurança**, copie essa pasta com o programa fechado.
-- Nada sai do computador, a não ser as chamadas à Receita. O servidor local só responde neste computador.
+- Nada sai do computador, a não ser as chamadas à Receita. O servidor local só responde neste computador e só a quem tem a chave da execução (o navegador que o programa abriu). Não coloque a pasta de dados em rede nem no OneDrive: isso arrisca corromper o banco e tira os dados do computador.
 
 ## Se algo não funcionar
 
-Abra um Prompt de Comando na pasta do programa e rode `ApuracaoCBS.exe --diagnostico`. Ele confere as telas, os formatos da Receita, o Cofre de Credenciais e a pasta de dados. Outras opções: `--versao`, `--porta 8800`, `--sem-navegador`, `--pasta-dados "C:\caminho"`.
+Abra um Prompt de Comando na pasta do programa e rode `ApuracaoCBS.exe --diagnostico`. Ele confere as telas, os formatos da Receita, as dependências, os certificados, o Cofre de Credenciais, o aplicativo e a pasta de dados. Outras opções: `--versao`, `--porta 8800`, `--sem-navegador`, `--pasta-dados "C:\caminho"`.
 
 | Sintoma | O que fazer |
 |---|---|
@@ -60,7 +62,9 @@ Abra um Prompt de Comando na pasta do programa e rode `ApuracaoCBS.exe --diagnos
 | "Limite da Receita atingido (2 tokens por hora)" | Espere e tente de novo |
 | "A cota de hoje desta consulta acabou" | Ela zera à meia-noite |
 | Pedido de DARF em "INCERTA" | A resposta não chegou: **confira no portal** se o DARF foi gerado; se não foi, use "Liberar pedido" |
-| O antivírus bloqueou o programa | Peça à TI para liberar a pasta; o programa não tem assinatura digital |
+| O antivírus bloqueou o programa | Peça à TI para liberar pelo **SHA-256** do `ApuracaoCBS.exe` (e não pela pasta inteira); o programa não tem assinatura digital |
+| "Testar conexão" falha só nesta rede | Rede com proxy que inspeciona o tráfego (HTTPS): o programa usa os certificados próprios e não os do Windows. Teste em outra rede ou fale com a TI |
+| A tela mostra "Acesso negado" | Abra o programa de novo e use o navegador que ele abre (ou o endereço mostrado na janela preta) |
 | A porta já está em uso | Rode com `--porta` e outro número |
 
 ## Cuidados
