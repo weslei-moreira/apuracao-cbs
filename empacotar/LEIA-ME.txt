@@ -1,0 +1,26 @@
+APURAÇÃO CBS — programa local para a apuração assistida da CBS (Receita Federal)
+
+COMO USAR
+1. Extraia TODA a pasta do arquivo .zip (não rode de dentro do zip).
+2. Dê dois cliques em ApuracaoCBS.exe. Abre uma janela preta e, em seguida, o navegador.
+3. Na tela "Configuração", informe o CNPJ base, o ID e o Secret da credencial
+   (gerada em "Gerar Credencial de Acesso para API", no Portal Serviços da Receita
+   Federal ou em consumo.tributos.gov.br) e clique em "Testar conexão".
+4. Para encerrar, feche a janela preta.
+
+AVISO DO WINDOWS
+Como o programa não tem assinatura digital, o Windows pode mostrar "O Windows protegeu
+seu computador". Clique em "Mais informações" e depois em "Executar assim mesmo".
+Confira antes a origem do arquivo com quem o enviou.
+
+ONDE FICAM OS DADOS
+- Dados e arquivos baixados: %LOCALAPPDATA%\apuracao-cbs (cole isso na barra do Explorador).
+- ID e Secret: no Cofre de Credenciais do Windows (nunca em arquivo).
+Para fazer cópia de segurança, copie a pasta de dados com o programa fechado.
+
+SE ALGO NÃO FUNCIONAR
+Abra um Prompt de Comando nesta pasta e rode:   ApuracaoCBS.exe --diagnostico
+Outras opções: --versao, --porta 8800, --sem-navegador, --pasta-dados "C:\caminho".
+
+Este programa só lê e consulta; quem decide a tese tributária é você, com o seu jurídico.
+Os cálculos do simulador são SIMULAÇÃO e não substituem a apuração oficial da Receita.

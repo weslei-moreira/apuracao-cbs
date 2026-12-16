@@ -2,7 +2,7 @@
 
 Programa local (Windows) para a apuração assistida da CBS: consulta à API da Receita Federal, conciliação com a contabilidade e simulação de anulação de crédito por filial.
 
-Estado: em construção (etapa 1: cliente da API e tela de configuração). Projeto independente; não é produto da Receita Federal.
+Estado: versão 0.1.0, ainda **não validada contra a Receita real** (só contra um servidor simulado). Projeto independente; não é produto da Receita Federal. Guia para quem vai usar: [`docs/GUIA-DO-USUARIO.md`](docs/GUIA-DO-USUARIO.md).
 
 **Não coloque credenciais nem dados reais neste repositório.** O ID e o Secret ficam no Cofre do Windows, digitados na tela de configuração.
 
@@ -52,3 +52,15 @@ O programa só lê arquivos. Exporte da sua contabilidade para os formatos de `m
 | `lancamentos_cbs` | Débitos, créditos, pagamentos e estornos de CBS na contabilidade |
 
 Cada tabela tem modelo em branco e exemplo fictício (os CNPJs dos exemplos são inventados, mas têm dígitos verificadores válidos, porque o importador os confere). Enquanto houver erro, nada é gravado; reimportar um mês já importado pede confirmação.
+
+## Gerar o pacote `.exe` (para distribuir)
+
+Requisitos: Windows, Python 3.12 ou mais novo. Na raiz do projeto:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File empacotar\montar-pacote.ps1
+```
+
+O script instala as dependências, gera `dist\ApuracaoCBS\` (pasta com o `.exe`, sem arquivo único, para reduzir alarmes de antivírus), roda `ApuracaoCBS.exe --diagnostico` e só então cria `dist\ApuracaoCBS.zip`. O executável não tem assinatura digital; se a sua organização tiver um certificado de assinatura de código, assine `ApuracaoCBS.exe` antes de distribuir.
+
+Opções do programa: `--versao`, `--diagnostico`, `--porta N`, `--sem-navegador`, `--pasta-dados CAMINHO`.
