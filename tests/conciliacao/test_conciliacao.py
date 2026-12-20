@@ -191,6 +191,20 @@ def test_filial_vira_parcial_quando_ha_debito_sem_filial_identificavel_no_mes(mu
     assert resumo(conciliar(banco, RAIZ, AMB))[("2026-11", "debitos")].situacao == "confere"
 
 
+def chave_nfse(cnpj):
+    return "3521100" + "1" + "2" + cnpj.ljust(14, "0") + "0000000000001" + "2611" + "00001" + "1234" + "7"
+
+
+def test_nfse_com_cnpj_da_filial_deixa_de_gerar_diferenca_possivel(mundo):
+    banco, rec, svc = mundo
+    cadastrar(svc, LOJA1)
+    rec.ingerir("debitos", RAIZ, deb([(chave(LOJA1), 55, 10.0, 10.0), (chave_nfse(LOJA1), 91, 5.0, 5.0)]))
+    lancar(svc, [("2026-11", "debito", "15,00", LOJA1)])
+    filiais = {(l.destino, l.competencia): l for l in conciliar(banco, RAIZ, AMB).por_filial}
+    assert filiais[(LOJA1, "2026-11")].situacao == "confere" and filiais[(LOJA1, "2026-11")].api == 1500
+    assert ("sem_atribuicao", "2026-11") not in filiais
+
+
 def test_filial_sem_debito_sem_filial_continua_diferenca(mundo):
     banco, rec, svc = mundo
     cadastrar(svc, LOJA1)

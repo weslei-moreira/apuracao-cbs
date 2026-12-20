@@ -68,7 +68,7 @@ def test_salvar_parametros_e_ver_valores_em_reais(ctx):
     assert r.status_code == 303 and r.headers["location"] == "/simulador?salvo=1"
     t = c.get("/simulador?salvo=1").text
     assert "Parâmetros salvos" in t and "valores de exemplo" not in t.lower()
-    assert "R$ 50,00" in t          # débito do cenário A: 500 * 10%
+    assert "50,00" in t and "R$" not in t         # débito do cenário A: 500 * 10%
     assert "Parâmetros salvos" not in c.get("/simulador").text
 
 

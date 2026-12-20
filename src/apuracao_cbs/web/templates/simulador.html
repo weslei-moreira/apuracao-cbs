@@ -5,24 +5,15 @@
 <title>Apuração CBS — Simulador</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 72rem; margin: 2rem auto; padding: 0 1rem; color: #1b1b1b; }
-  table { border-collapse: collapse; width: 100%; margin-top: .5rem; }
-  th, td { border-bottom: 1px solid #ddd; padding: .35rem .5rem; text-align: left; font-size: .92rem; }
-  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
-  label { display: block; font-weight: 600; font-size: .9rem; margin-top: .5rem; }
-  input[type=text], select { padding: .3rem; font-size: .95rem; width: 100%; box-sizing: border-box; }
-  .grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .5rem 1.2rem; }
-  button { margin-top: .8rem; padding: .45rem .9rem; font-size: 1rem; cursor: pointer; }
-  .aviso { background: #fff7e0; border: 1px solid #e0c36a; padding: .75rem; margin-top: 1rem; }
-  .sim { background: #fde8e8; border: 1px solid #d98080; padding: .75rem; margin-top: 1rem; font-weight: 600; }
-  .erro { background: #fde8e8; border: 1px solid #d98080; padding: .75rem; margin-top: 1rem; }
-  .ok { background: #e6f4ea; border: 1px solid #7fb98f; padding: .75rem; margin-top: 1rem; }
-  small { color: #555; font-weight: normal; } details { margin-top: .6rem; }
+{% include "_estilo.css" %}
 </style>
 </head>
 <body>
-<h1>Apuração CBS</h1>
-<nav><a href="/">Configuração</a> · <a href="/consultas">Consultas</a> · <a href="/darf">DARF</a> · <a href="/importar">Importar</a> · <a href="/estabelecimentos">Estabelecimentos</a> · <a href="/conciliacao">Conciliação</a> · <strong>Simulador</strong></nav>
+<header class="topo"><div class="topo-int">
+  <div><div class="selo">Reforma Tributária • CBS • uso interno</div><h1>Apuração CBS</h1></div>
+  <nav><a href="/">Configuração</a><a href="/consultas">Consultas</a><a href="/darf">DARF</a><a href="/importar">Importar</a><a href="/estabelecimentos">Estabelecimentos</a><a href="/conciliacao">Conciliação</a><strong>Simulador</strong></nav>
+</div></header>
+<main>
 <h2>Simulador dos cenários A, A2, B e B2</h2>
 {% if erro %}<div class="erro" role="alert">{{ erro }}</div>{% endif %}
 {% if sucesso %}<div class="ok" role="status">{{ sucesso }}</div>{% endif %}
@@ -89,5 +80,6 @@
 </details>
 {% endfor %}
 {% endif %}
+</main>
 </body>
 </html>

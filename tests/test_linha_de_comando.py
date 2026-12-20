@@ -84,6 +84,7 @@ def test_diagnostico_confere_modelos_schemas_cofre_e_pasta(capsys, tmp_path):
     saida = capsys.readouterr().out
     for item in ("Telas", "Schemas da Receita", "Cofre de credenciais", "Pasta de dados", "SQLite"):
         assert item in saida
+    assert "estilo comum" in saida  # sem o _estilo.css, todas as telas quebram
     assert "FALHOU" not in saida
 
 

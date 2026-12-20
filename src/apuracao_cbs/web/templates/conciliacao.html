@@ -5,21 +5,15 @@
 <title>Apuração CBS — Conciliação</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 70rem; margin: 2rem auto; padding: 0 1rem; color: #1b1b1b; }
-  table { border-collapse: collapse; width: 100%; margin-top: .5rem; }
-  th, td { border-bottom: 1px solid #ddd; padding: .35rem .5rem; text-align: left; font-size: .92rem; }
-  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
-  .confere { color: #1a6b2f; font-weight: 600; } .diferenca { color: #a11; font-weight: 600; }
-  .so_receita, .so_contabilidade, .parcial { color: #8a5a00; font-weight: 600; } .informativo { color: #555; }
-  button { padding: .35rem .8rem; cursor: pointer; }
-  .aviso { background: #fff7e0; border: 1px solid #e0c36a; padding: .75rem; margin-top: 1rem; }
-  .ok { background: #e6f4ea; border: 1px solid #7fb98f; padding: .75rem; margin-top: 1rem; }
-  small { color: #555; }
+{% include "_estilo.css" %}
 </style>
 </head>
 <body>
-<h1>Apuração CBS</h1>
-<nav><a href="/">Configuração</a> · <a href="/consultas">Consultas</a> · <a href="/darf">DARF</a> · <a href="/importar">Importar</a> · <a href="/estabelecimentos">Estabelecimentos</a> · <strong>Conciliação</strong> · <a href="/simulador">Simulador</a></nav>
+<header class="topo"><div class="topo-int">
+  <div><div class="selo">Reforma Tributária • CBS • uso interno</div><h1>Apuração CBS</h1></div>
+  <nav><a href="/">Configuração</a><a href="/consultas">Consultas</a><a href="/darf">DARF</a><a href="/importar">Importar</a><a href="/estabelecimentos">Estabelecimentos</a><strong>Conciliação</strong><a href="/simulador">Simulador</a></nav>
+</div></header>
+<main>
 <h2>Conciliação: Receita x contabilidade</h2>
 {% if sucesso %}<div class="ok" role="status">{{ sucesso }}</div>{% endif %}
 {% if not configurado %}
@@ -28,21 +22,23 @@
 <div class="aviso">
   A conciliação usa os arquivos já baixados em <a href="/consultas">Consultas</a> e os lançamentos importados em <a href="/importar">Importar</a>.
   Os arquivos da Receita são incrementais (só o que mudou nos últimos 8 dias): consulte pelo menos uma vez por semana para o mês ficar completo.
-  Diferença = contabilidade − Receita. Tolerância: R$ 0,01. “Confere” vale só para o que já foi baixado: se faltar uma consulta,
+  Diferença = contabilidade − Receita. Tolerância: 0,01. “Confere” vale só para o que já foi baixado: se faltar uma consulta,
   o mês pode estar incompleto. Pagamentos: comparo o seu PCONT (total com multa e juros, por período de apuração) com os lançamentos
   de pagamento. Estornos não têm tema na contabilidade importada e aparecem como informação.
 </div>
 <div class="aviso">Última consulta concluída (a janela incremental da Receita é de 8 dias):
   <ul>{% for rotulo, quando in ultimas %}<li>{{ rotulo }}: {% if quando %}{{ quando }}{% else %}nenhuma consulta concluída ainda{% endif %}</li>{% endfor %}</ul>
 </div>
-<form method="post" action="/conciliacao/reprocessar" style="display:inline">
+<div class="barra">
+<form method="post" action="/conciliacao/reprocessar">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <button type="submit">Reprocessar arquivos baixados</button>
 </form>
-<form method="get" action="/conciliacao" style="display:inline; margin-left:1rem">
+<form method="get" action="/conciliacao">
   <label>Base dos créditos da Receita
     <select name="base" onchange="this.form.submit()">{% for b in bases %}<option value="{{ b }}"{% if b == base %} selected{% endif %}>{{ b }}</option>{% endfor %}</select></label>
 </form>
+</div>
 
 <h3>Resumo por mês</h3>
 {% if resumo %}
@@ -74,7 +70,7 @@
 {% else %}<p>Sem débitos por filial ainda.</p>{% endif %}
 
 <h3>Como os débitos da Receita foram atribuídos</h3>
-<p><small>A API da Receita traz só a chave do documento. A filial é o CNPJ do emitente, nas posições 7 a 20 da chave de 44 dígitos. Os créditos não têm filial na API (a chave traz o fornecedor, não o comprador).</small></p>
+<p><small>A API da Receita traz só a chave do documento. A filial é o CNPJ do emitente, lido na chave: posições 7 a 20 na chave de 44 dígitos (NF-e, NFC-e, CT-e) e posições 10 a 23 na chave de 50 da NFS-e, quando a posição 9 indica CNPJ (NFS-e emitida por CPF fica sem filial). Os créditos não têm filial na API (a chave traz o fornecedor, não o comprador).</small></p>
 {% if atribuicao %}
 <table>
   <thead><tr><th>Competência</th><th>Destino</th><th>Nome</th><th class="n">Apurado</th><th class="n">Saldo devedor</th><th class="n">Documentos</th></tr></thead>
@@ -85,5 +81,6 @@
 </table>
 {% else %}<p>Sem débitos recebidos ainda.</p>{% endif %}
 {% endif %}
+</main>
 </body>
 </html>

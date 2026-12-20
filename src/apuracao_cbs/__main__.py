@@ -96,7 +96,9 @@ def diagnostico(pasta: Path) -> int:
         faltam = sorted(TELAS_OBRIGATORIAS - presentes)
         if faltam:
             raise FileNotFoundError("faltam as telas: " + ", ".join(faltam))
-        return f"{len(presentes)} telas"
+        if not (modelos / "_estilo.css").is_file():  # sem ele, toda tela dá erro (TemplateNotFound)
+            raise FileNotFoundError("falta o estilo comum das telas (_estilo.css)")
+        return f"{len(presentes)} telas e o estilo comum"
 
     def schemas() -> str:
         for api in ("debitos", "creditos", "pagamentos", "recolhimentos", "pcont", "rad"):

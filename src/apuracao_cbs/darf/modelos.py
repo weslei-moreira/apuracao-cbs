@@ -173,7 +173,7 @@ MENSAGENS = {
     "DFE_SEM_VALOR_PARA_PAGAMENTO": "O documento fiscal não tem valor a pagar.",
     "CNPJ_NAO_ADQUIRENTE": "O CNPJ informado não é o adquirente do documento fiscal.",
     "VALOR_PARCIAL_SUPERIOR_DFE": "O valor parcial é maior que o valor elegível do documento fiscal.",
-    "DADOS_PAGAMENTO_RAD_INVALIDOS": "A soma dos valores principais do DARF deve ser de no mínimo R$ 10,00.",
+    "DADOS_PAGAMENTO_RAD_INVALIDOS": "A soma dos valores principais do DARF deve ser de no mínimo 10,00.",
     "DADOS_DE_ENTRADA_INVALIDOS": "A Receita recusou os dados enviados.",
 }
 

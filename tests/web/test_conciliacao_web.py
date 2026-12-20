@@ -99,7 +99,7 @@ def test_conciliacao_mostra_confere_e_valores_em_reais(ctx):
     c, token, svc, rec = ctx
     preparar(svc, rec)
     t = c.get("/conciliacao").text
-    assert "2026-11" in t and "confere" in t.lower() and "R$ 10,50" in t
+    assert "2026-11" in t and "confere" in t.lower() and "10,50" in t and "R$" not in t
     assert "Livraria Um" in t  # débitos por filial com o nome do cadastro
 
 
@@ -107,7 +107,7 @@ def test_conciliacao_mostra_diferenca(ctx):
     c, token, svc, rec = ctx
     preparar(svc, rec, contab="12,00")
     t = c.get("/conciliacao").text
-    assert "diferença" in t.lower() and "R$ 1,50" in t
+    assert "diferença" in t.lower() and "1,50" in t
 
 
 def test_conciliacao_vazia_orienta(ctx):
@@ -155,10 +155,20 @@ def test_consulta_concluida_alimenta_a_conciliacao_pela_tela(tmp_path, receita):
     receita.concluir("TQ-00000001", d)
     c.post("/consultas/atualizar")
     texto = c.get("/conciliacao").text
-    assert "2026-11" in texto and "R$ 10,50" in texto and "só na Receita" in texto.replace("so_receita", "só na Receita")
+    assert "2026-11" in texto and "10,50" in texto and "R$" not in texto and "só na Receita" in texto.replace("so_receita", "só na Receita")
 
 
 def test_conciliacao_mostra_ultima_consulta_e_o_aviso_de_janela(ctx):
     c, token, svc, rec = ctx
     t = c.get("/conciliacao").text
     assert "janela" in t.lower() and "nenhuma consulta concluída" in t.lower()
+
+
+# ---------------- visual comum ----------------
+@pytest.mark.parametrize("tela", ["/", "/consultas", "/darf", "/importar", "/estabelecimentos", "/conciliacao", "/simulador"])
+def test_telas_usam_o_estilo_local_sem_cdn_e_sem_cifrao(ctx, tela):
+    c, *_ = ctx
+    t = c.get(tela).text
+    assert "--navy-900" in t and 'class="topo"' in t  # CSS comum incluído na própria página
+    assert "cdn." not in t and "googleapis" not in t and "<script src=" not in t
+    assert "R$" not in t

@@ -1,0 +1,107 @@
+/* Visual comum a todas as telas, no padrão do simulador da CBS (estudo-reforma/simulador-cbs).
+   Sem CDN nem fonte da internet: o programa roda sem internet garantida. Incluído em cada tela por Jinja. */
+:root {
+  --navy-950: #091a30; --navy-900: #0f294a; --navy-800: #1e3a5f;
+  --slate-50: #f8fafc; --slate-100: #f1f5f9; --slate-200: #e2e8f0; --slate-300: #cbd5e1;
+  --slate-500: #64748b; --slate-600: #475569; --slate-700: #334155; --slate-800: #1e293b; --slate-900: #0f172a;
+  --amber-50: #fffbeb; --amber-200: #fde68a; --amber-400: #fbbf24; --amber-600: #d97706; --amber-900: #78350f;
+  --emerald-50: #ecfdf5; --emerald-200: #a7f3d0; --emerald-700: #047857;
+  --red-50: #fef2f2; --red-200: #fecaca; --red-700: #b91c1c;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--slate-100); color: var(--slate-800);
+  font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif; font-size: 15px; line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--navy-800); }
+
+/* Cabeçalho azul-marinho com o menu em abas */
+.topo { background: var(--navy-900); color: #fff; border-bottom: 1px solid var(--navy-800); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.topo-int { max-width: 80rem; margin: 0 auto; padding: 1.1rem 1.5rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
+.selo { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--amber-400); margin-bottom: .2rem; }
+.topo h1 { margin: 0; font-size: 1.45rem; font-weight: 800; letter-spacing: -.01em; }
+.topo nav { display: flex; flex-wrap: wrap; gap: .25rem; background: rgba(9,26,48,.6); padding: .3rem; border-radius: .75rem; border: 1px solid var(--navy-800); }
+.topo nav a, .topo nav strong { padding: .35rem .75rem; border-radius: .5rem; font-size: .82rem; font-weight: 600; text-decoration: none; color: #cbd5e1; }
+.topo nav a:hover { background: var(--navy-800); color: #fff; }
+.topo nav strong { background: #fff; color: var(--navy-900); }
+
+main { max-width: 80rem; margin: 0 auto; padding: 1.5rem; }
+main.estreito { max-width: 44rem; }
+main.medio { max-width: 64rem; }
+
+h2 { font-size: 1.05rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--navy-900); margin: .5rem 0 1rem; }
+h3 { font-size: .85rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--navy-900); margin: 1.75rem 0 .6rem; }
+small { color: var(--slate-500); font-weight: normal; }
+p { margin: .6rem 0; }
+
+/* Faixas de mensagem */
+.aviso, .erro, .ok, .sim { border-radius: .6rem; padding: .7rem .9rem; margin: .9rem 0; font-size: .88rem; }
+.aviso { background: var(--amber-50); border: 1px solid var(--amber-200); color: var(--amber-900); }
+.erro { background: var(--red-50); border: 1px solid var(--red-200); color: var(--red-700); }
+.ok { background: var(--emerald-50); border: 1px solid var(--emerald-200); color: var(--emerald-700); }
+.sim { background: var(--red-50); border: 1px solid var(--red-200); color: var(--red-700); font-weight: 700; }
+.aviso ul { margin: .4rem 0 0; }
+
+/* Cartões: formulários e blocos */
+main > form, form.painel, form.cota, details {
+  background: #fff; border: 1px solid var(--slate-200); border-radius: .75rem; padding: 1.1rem 1.25rem; margin: 1rem 0;
+}
+main > form.aviso { background: var(--amber-50); border-color: var(--amber-200); }
+.paineis { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 1rem; }
+.paineis form.painel { margin: 0; }
+.paineis h3 { margin-top: 0; }
+.cotas { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem; }
+.cotas form.cota { margin: 0; }
+.grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .5rem 1.2rem; }
+details > summary { cursor: pointer; font-weight: 700; color: var(--navy-900); }
+/* Barra de ações (botão + seletor na mesma linha, dentro de um cartão) */
+.barra { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 1rem 2rem; background: #fff; border: 1px solid var(--slate-200); border-radius: .75rem; padding: .9rem 1.25rem; margin: 1rem 0; }
+.barra form, .barra label, .barra button { margin: 0; }
+.barra select { width: auto; min-width: 12rem; margin-top: .25rem; }
+
+/* Campos */
+label { display: block; margin-top: .8rem; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: var(--slate-500); }
+label small, label:has(input[type=checkbox]) { text-transform: none; letter-spacing: 0; font-size: .85rem; }
+input[type=text], input[type=password], input[type=number], input:not([type]), select, textarea {
+  width: 100%; padding: .45rem .6rem; font: inherit; font-size: .92rem; color: var(--slate-800);
+  background: #fff; border: 1px solid var(--slate-300); border-radius: .45rem;
+}
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--navy-800); outline-offset: 0; border-color: var(--navy-800); }
+textarea { min-height: 6rem; font-family: ui-monospace, Consolas, monospace; font-size: .82rem; }
+input[type=file] { font: inherit; font-size: .9rem; margin-top: .3rem; }
+td input:not([type]), td input[type=text], td select { width: auto; padding: .25rem .4rem; font-size: .85rem; }
+
+/* Botões */
+button {
+  margin-top: .9rem; padding: .5rem 1rem; font: inherit; font-size: .85rem; font-weight: 600; cursor: pointer;
+  color: #fff; background: var(--navy-900); border: 1px solid var(--navy-900); border-radius: .5rem;
+}
+button:hover { background: var(--navy-800); }
+button:disabled { background: var(--slate-300); border-color: var(--slate-300); color: var(--slate-600); cursor: not-allowed; }
+td button, dd button { margin: 0 0 0 .4rem; padding: .25rem .7rem; font-size: .8rem; }
+td button { margin-left: 0; }
+main > form > small { display: block; margin-top: .4rem; }
+
+/* Tabelas: cartão branco, cabeçalho discreto, números alinhados */
+table {
+  width: 100%; margin: .5rem 0 1rem; background: #fff; border: 1px solid var(--slate-200); border-radius: .75rem;
+  border-collapse: separate; border-spacing: 0; overflow: hidden; font-size: .85rem;
+}
+th { background: var(--slate-50); color: var(--slate-500); font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; text-align: left; }
+th, td { padding: .5rem .7rem; border-bottom: 1px solid var(--slate-100); vertical-align: top; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover td { background: var(--slate-50); }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Situações da conciliação */
+.confere { color: var(--emerald-700); font-weight: 600; }
+.diferenca { color: var(--red-700); font-weight: 600; }
+.so_receita, .so_contabilidade, .parcial { color: var(--amber-600); font-weight: 600; }
+.informativo { color: var(--slate-500); }
+
+/* Detalhe do DARF */
+dl { display: grid; grid-template-columns: 12rem 1fr; gap: .45rem 1rem; background: #fff; border: 1px solid var(--slate-200); border-radius: .75rem; padding: 1rem 1.25rem; }
+dt { font-weight: 600; color: var(--slate-600); }
+dd { margin: 0; word-break: break-all; font-variant-numeric: tabular-nums; }
+code { font-family: ui-monospace, Consolas, monospace; background: var(--slate-100); padding: .1rem .3rem; border-radius: .25rem; font-size: .85em; }

@@ -22,6 +22,8 @@ TABELAS = {
 }
 PA = re.compile(r"(0[1-9]|1[0-2])/([0-9]{4})")
 CHAVE_44 = re.compile(r"[0-9]{6}[0-9A-Z]{12}[0-9]{26}")  # CNPJ nas posições 7 a 20 pode ser alfanumérico
+# NFS-e (leiaute nacional): posição 9 = tipo de inscrição (1 = CPF, 2 = CNPJ); inscrição nas posições 10 a 23
+CHAVE_NFSE_50 = re.compile(r"[0-9]{8}[12][0-9A-Z]{14}[0-9]{27}")
 
 
 class ArquivoDeOutraRaiz(Exception):
@@ -67,8 +69,13 @@ def _utc(texto: Any) -> str:
 
 
 def _terceiro_da_chave(chave: str) -> str | None:
-    """CNPJ nas posições 7 a 20 da chave de 44 dígitos (NF-e, NFC-e, CT-e...). NFS-e: não se aplica."""
-    return chave[6:20] if CHAVE_44.fullmatch(chave) else None
+    """CNPJ do emitente, lido da chave. NF-e/NFC-e/CT-e (44): posições 7 a 20.
+    NFS-e (50): posições 10 a 23, só quando a posição 9 é "2" (CNPJ); se for CPF, não há CNPJ e devolve None."""
+    if CHAVE_44.fullmatch(chave):
+        return chave[6:20]
+    if CHAVE_NFSE_50.fullmatch(chave) and chave[8] == "2":
+        return chave[9:23]
+    return None
 
 
 class Recebido:

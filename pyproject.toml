@@ -28,7 +28,7 @@ teste = ["pytest>=8"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-apuracao_cbs = ["rfb/dados_schemas/*.json", "web/templates/*.html"]
+apuracao_cbs = ["rfb/dados_schemas/*.json", "web/templates/*.html", "web/templates/*.css"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

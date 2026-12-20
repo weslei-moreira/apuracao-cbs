@@ -209,7 +209,7 @@ def test_darf_gerado_sem_blocos_nao_mostra_campos_vazios(ctx, receita):
     receita.concluir("TQ-00000001", {"tiqueteSolicitacao": "TQ-00000001", "cdRetorno": "DARF_GERADO"})
     c.post("/consultas/atualizar")
     texto = c.get("/darf/1").text
-    assert "R$ </dd>" not in texto and "R$ \n" not in texto
+    assert "<dd></dd>" not in texto and "R$" not in texto
     assert "não trouxe" in texto.lower()
 
 
@@ -263,11 +263,11 @@ def test_detalhe_mostra_valor_parcial_em_reais(ctx, receita):
     c, token, _ = ctx
     pcont(c, token, opcao="parcial", valor="1.500,75")
     texto = c.get("/darf/1").text
-    assert "R$ 1.500,75" in texto and "R$ 1500.75" not in texto
+    assert "1.500,75" in texto and "1500.75" not in texto and "R$" not in texto
 
 
 def test_detalhe_do_rad_parcial_mostra_o_valor_de_cada_chave(ctx):
     c, token, _ = ctx
     rad(c, token, chaves=f"{CHAVE_A}\n{CHAVE_B}", opcao="parcial", valores="10,00\n1.000,00")
     texto = c.get("/darf/1").text
-    assert "R$ 10,00" in texto and "R$ 1.000,00" in texto
+    assert "10,00" in texto and "1.000,00" in texto and "R$" not in texto

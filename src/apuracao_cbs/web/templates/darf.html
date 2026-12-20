@@ -5,24 +5,15 @@
 <title>Apuração CBS — DARF</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 62rem; margin: 2rem auto; padding: 0 1rem; color: #1b1b1b; }
-  table { border-collapse: collapse; width: 100%; margin-top: .5rem; }
-  th, td { border-bottom: 1px solid #ddd; padding: .4rem .5rem; text-align: left; vertical-align: top; font-size: .95rem; }
-  .paineis { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 1rem; }
-  form.painel { border: 1px solid #ccc; padding: 1rem; border-radius: .4rem; }
-  label { display: block; margin-top: .6rem; font-weight: 600; }
-  input[type=text], select, textarea { width: 100%; padding: .4rem; font-size: 1rem; box-sizing: border-box; }
-  textarea { min-height: 6rem; font-family: ui-monospace, monospace; font-size: .85rem; }
-  button { margin-top: .8rem; padding: .45rem .9rem; font-size: 1rem; cursor: pointer; }
-  .aviso { background: #fff7e0; border: 1px solid #e0c36a; padding: .75rem; margin-top: 1rem; }
-  .erro { background: #fde8e8; border: 1px solid #d98080; padding: .75rem; margin-top: 1rem; }
-  .ok { background: #e6f4ea; border: 1px solid #7fb98f; padding: .75rem; margin-top: 1rem; }
-  small { color: #555; font-weight: normal; }
+{% include "_estilo.css" %}
 </style>
 </head>
 <body>
-<h1>Apuração CBS</h1>
-<nav><a href="/">Configuração</a> · <a href="/consultas">Consultas</a> · <strong>DARF</strong> · <a href="/importar">Importar</a> · <a href="/estabelecimentos">Estabelecimentos</a> · <a href="/conciliacao">Conciliação</a> · <a href="/simulador">Simulador</a></nav>
+<header class="topo"><div class="topo-int">
+  <div><div class="selo">Reforma Tributária • CBS • uso interno</div><h1>Apuração CBS</h1></div>
+  <nav><a href="/">Configuração</a><a href="/consultas">Consultas</a><strong>DARF</strong><a href="/importar">Importar</a><a href="/estabelecimentos">Estabelecimentos</a><a href="/conciliacao">Conciliação</a><a href="/simulador">Simulador</a></nav>
+</div></header>
+<main class="medio">
 <h2>Gerar DARF da CBS</h2>
 
 {% if erro %}<div class="erro" role="alert">{{ erro }}</div>{% endif %}
@@ -57,7 +48,7 @@
     <select id="opcao_rad" name="opcao"><option value="total">Pagamento total</option><option value="parcial"{% if fr.get('opcao') == 'parcial' %} selected{% endif %}>Pagamento parcial</option></select>
     <label for="valores">Valores parciais <small>(um por linha, na mesma ordem das chaves)</small></label>
     <textarea id="valores" name="valores">{{ fr.get('valores', '') }}</textarea>
-    <small>A soma dos valores principais do DARF deve ser de no mínimo R$ 10,00; a Receita confere.</small>
+    <small>A soma dos valores principais do DARF deve ser de no mínimo 10,00; a Receita confere.</small>
     <label><small><input type="checkbox" name="confirmar" value="sim" required> Confirmo pedir este DARF à Receita</small></label>
     <button type="submit">Gerar DARF RAD</button>
   </form>
@@ -92,5 +83,6 @@ document.getElementById("atualizar").addEventListener("click", atualizar);
 setInterval(atualizar, 60000);
 </script>
 {% endif %}
+</main>
 </body>
 </html>

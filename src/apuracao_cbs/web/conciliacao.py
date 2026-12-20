@@ -32,7 +32,7 @@ def reais(centavos: int | None) -> str:
     if centavos is None:
         return ""
     texto = f"{Decimal(centavos) / 100:,.2f}"
-    return "R$ " + texto.replace(",", "#").replace(".", ",").replace("#", ".")
+    return texto.replace(",", "#").replace(".", ",").replace("#", ".")  # formato contábil, sem "R$"
 
 
 _jinja.filters["reais"] = reais

@@ -139,6 +139,22 @@ def test_arquivo_sem_ni_e_recusado(rec):
         rec.ingerir("debitos", RAIZ, arquivo)
 
 
+def chave_nfse(cnpj_ou_cpf, tipo="2"):
+    """Chave de 50 posições da NFS-e: mun(7) + amb(1) + tipo(1) + inscrição(14) + nNFSe(13) + AnoMes(4) + série(5) + aleatório(4) + DV(1)."""
+    return "3521100" + "1" + tipo + cnpj_ou_cpf.rjust(14, "0") + "0000000000001" + "2611" + "00001" + "1234" + "7"
+
+
+def test_chave_de_nfse_com_cnpj_tem_emitente_nas_posicoes_10_a_23(rec):
+    assert len(chave_nfse(LOJA)) == 50
+    rec.ingerir("debitos", RAIZ, debito(chave_nfse(LOJA)))
+    assert rec.listar("debitos", RAIZ)[0]["emitente"] == LOJA
+
+
+def test_chave_de_nfse_com_cpf_nao_tem_emitente(rec):
+    rec.ingerir("debitos", RAIZ, debito(chave_nfse("12345678901", tipo="1")))
+    assert rec.listar("debitos", RAIZ)[0]["emitente"] is None
+
+
 def test_chave_com_cnpj_alfanumerico_tem_emitente(rec):
     from apuracao_cbs.importacao.esquemas import calcular_dv
 

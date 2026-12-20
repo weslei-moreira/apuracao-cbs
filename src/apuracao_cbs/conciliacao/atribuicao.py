@@ -12,7 +12,7 @@ ROTULOS = {
     "filial": "Filial cadastrada",
     "nao_cadastrada": "CNPJ da raiz que não está no cadastro",
     "outra_raiz": "Emitente de outra raiz",
-    "sem_chave_44": "Sem chave de 44 dígitos (ex.: NFS-e): a filial vem do datamart/contabilidade",
+    "sem_chave_44": "Sem CNPJ identificável na chave (ex.: NFS-e de CPF ou chave ilegível): a filial vem do datamart/contabilidade",
 }
 
 
