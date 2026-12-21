@@ -55,7 +55,7 @@ Cada tabela tem modelo em branco e exemplo fictício (os CNPJs dos exemplos são
 
 ### Entidades pelo Databricks (opcional)
 
-Em **Configuração**, informe o endereço do workspace, o SQL warehouse e a credencial de quem usa: **token pessoal** ou **ID + Secret** de um service principal. O token ou o Secret fica no Cofre do Windows; endereço e warehouse ficam em `databricks.json`, na pasta de dados. Em **Importar › direto do Databricks**, escolha catálogo, tabela e colunas, confira a prévia e importe. O programa só monta `SELECT` e só grava os CNPJs da raiz configurada.
+Em **Configuração**, informe o endereço do workspace, o SQL warehouse e a credencial de quem usa: **token pessoal** ou **ID + Secret** de um service principal. O token ou o Secret fica no Cofre do Windows; endereço e warehouse ficam em `databricks.json`, na pasta de dados. Cadastre as **matrizes** (código da entidade, raiz do CNPJ e acrônimo) na mesma tela. Em **Importar › direto do Databricks**, escolha a matriz, o catálogo, a tabela e as colunas (nas vezes seguintes a tela abre na última tabela usada), confira a prévia e importe. O programa só monta `SELECT` e só grava os CNPJs da raiz configurada.
 
 ## Gerar o pacote `.exe` (para distribuir)
 

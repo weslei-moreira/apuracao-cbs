@@ -8,7 +8,7 @@ COMO USAR
    Portal Serviços da Receita Federal ou em consumo.tributos.gov.br) e clique em
    "Testar conexão". Na "Produção", cada consulta gasta a cota do dia (4 por API) e o DARF
    gerado é real.
-4. Para encerrar, feche a janela preta.
+4. Para encerrar, feche a janela preta. Abrir o programa de novo fecha o anterior.
 
 ATENÇÃO: esta versão ainda NÃO foi validada contra a Receita real (só contra um servidor
 simulado). Confira os resultados antes de depender deles.

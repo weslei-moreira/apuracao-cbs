@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Apuração CBS — Explorar o Databricks</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+{% include "_estilo.css" %}
+.rolagem { overflow-x: auto; }
+.rolagem table { width: max-content; min-width: 100%; }
+.rolagem td { max-width: 24rem; overflow-wrap: anywhere; }
+.vazia { color: var(--slate-500); }
+td .contar-linha { margin: 0; font-weight: 500; }
+td.dados small { display: block; font-variant-numeric: tabular-nums; }
+#filtro_situacao { display: block; min-width: 15rem; }
+.modelos { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .8rem; }
+.modelos button { margin: 0; color: var(--navy-900); background: #fff; border-color: var(--slate-300); }
+.modelos button:hover { background: var(--slate-100); }
+#sql { min-height: 11rem; line-height: 1.55; tab-size: 2; }
+.so-papel { display: none !important; }
+#gerar_pdf { margin: 0 0 0 1rem; }
+/* PDF (Imprimir › Salvar como PDF): só os relatórios. Consulta SQL, amostra de linhas e controles ficam de fora. */
+@media print {
+  @page { margin: 14mm 12mm; }
+  body { background: #fff; font-size: 11px; }
+  .topo, .nao-imprime, #faltam, button, .barra label, .barra select, .barra input, #andamento { display: none !important; }
+  .barra { display: block; background: none; border: 0; padding: 0; margin: 0 0 .6rem; }
+  .barra:not(:has(#total)) { display: none; }
+  #total { font-size: 13px; }
+  .so-papel { display: revert !important; }
+  main { max-width: none; padding: 0; }
+  table { border-radius: 0; font-size: 10px; }
+  tr { break-inside: avoid; }
+  thead { display: table-header-group; }
+  a { color: inherit; text-decoration: none; }
+  #nota_relatorio { color: var(--slate-600); font-size: 10px; margin: .2rem 0 .8rem; }
+}
+</style>
+</head>
+<body>
+<header class="topo"><div class="topo-int">
+  <div><div class="selo">Reforma Tributária • CBS • uso interno</div><h1>Apuração CBS</h1></div>
+  <nav><a href="/">Configuração</a><a href="/consultas">Consultas</a><a href="/darf">DARF</a><a href="/importar">Importar</a><a href="/estabelecimentos">Estabelecimentos</a><a href="/conciliacao">Conciliação</a><a href="/simulador">Simulador</a><strong>Explorar</strong></nav>
+</div></header>
+<main>
+<h2>Explorar o Databricks</h2>
+<p class="nao-imprime"><a href="/explorador?listar=1">Meus catálogos</a> | <a href="/explorador?vazias=1">Tabelas vazias</a> | <a href="/explorador/consulta">Consulta SQL</a>{% if catalogos is not none or itens is not none or colunas %}<button type="button" id="gerar_pdf" title="Abre a impressão do navegador; escolha Salvar como PDF">Gerar PDF</button>{% endif %}</p>
+<div class="so-papel" id="nota_relatorio"></div>
+{% if catalogo or tabela %}<p>
+<a href="/explorador?catalogo={{ catalogo | urlencode }}">{{ catalogo }}</a>{% if tabela %} › {{ esquema }}.{{ tabela }}{% endif %}</p>{% endif %}
+{% macro consulta() %}
+<div class="nao-imprime">
+<form method="post" action="/explorador/consulta#resultado" id="form_sql">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="catalogo" value="{{ catalogo }}"><input type="hidden" name="esquema" value="{{ esquema }}"><input type="hidden" name="tabela" value="{{ tabela }}">
+  <label for="sql">Consulta SQL <small>(só leitura: SELECT ou WITH; mostra até {{ max_resultado }} linhas)</small></label>
+  {% if modelos %}<div class="modelos"><small>Consultas prontas:</small>{% for nome, texto_sql in modelos %}<button type="button" data-sql="{{ texto_sql }}">{{ nome }}</button>{% endfor %}</div>{% endif %}
+  <textarea id="sql" name="sql" spellcheck="false" maxlength="50000" required placeholder="SELECT * FROM catalogo.esquema.tabela LIMIT 100">
+{{ sql or "" }}</textarea>
+  <button type="submit">Rodar consulta</button>
+</form>
+<small>As linhas podem trazer dado pessoal (nome, CPF, telefone). O programa não grava a consulta nem as linhas.</small>
+{% if resultado %}
+<h3 id="resultado">Resultado ({{ resultado.linhas | length }} linha(s))</h3>
+{% if resultado.cortado %}<div class="aviso">O resultado tem mais linhas; aqui estão só {{ max_resultado }}. Para saber o total, use COUNT(*).</div>{% endif %}
+{% if resultado.linhas %}<div class="rolagem"><table>
+  <thead><tr>{% for nome, tipo in resultado.colunas %}<th{% if tipo in NUMERICOS %} class="n"{% endif %}>{{ nome }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for l in resultado.linhas %}<tr>{% for v in l %}{% set tipo = resultado.colunas[loop.index0][1] %}<td{% if tipo in NUMERICOS %} class="n"{% endif %}>{{ (v | valor(tipo)) | truncate(200) }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>{% else %}<div class="aviso">A consulta rodou e não devolveu nenhuma linha.</div>{% endif %}
+{% endif %}
+</div>
+{% endmacro %}
+{% if erro %}<div class="erro" role="alert">{{ erro }}</div>{% endif %}
+
+{% if not tabela and sql is none and not vazias %}
+<form method="get" action="/explorador" class="nao-imprime">
+  <div class="grade">
+    <div><label for="termo">Procurar em todos os catálogos <small>(nome da tabela, do esquema ou do catálogo, ou descrição; ex.: cnpj, apm)</small></label>
+    <input id="termo" name="termo" type="text" maxlength="100" value="{{ termo }}" required></div>
+    <div><label for="em">Onde procurar</label>
+    <select id="em" name="em"><option value="tabela">Nas tabelas</option><option value="coluna"{% if em == "coluna" %} selected{% endif %}>Nas colunas</option></select></div>
+  </div>
+  <button type="submit">Procurar</button>
+</form>
+{% endif %}
+
+{% if catalogos is not none %}
+<h3>Catálogos com acesso de leitura</h3>
+{% if catalogos %}
+<div class="barra">
+  <label>Filtrar pelo nome<input id="filtro" type="text"></label>
+  <label><input type="checkbox" id="mostrar_todos"> Mostrar também os sem acesso ou sem tabelas</label>
+  <button type="button" id="verificar">Verificar de novo</button>
+  <small id="andamento" role="status"></small>
+</div>
+<table id="lista">
+  <thead><tr><th>Catálogo</th><th class="n">Tabelas e views listadas</th><th>Acesso</th></tr></thead>
+  <tbody>{% for nome, n in catalogos %}<tr data-catalogo="{{ nome }}" data-esquema="" data-tabela="" data-situacao="{{ situacao.get(nome, "") if n else "semtabela" }}">
+    <td><a href="/explorador?catalogo={{ nome | urlencode }}">{{ nome }}</a></td><td class="n">{{ n | milhar }}</td><td class="dados"></td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<div class="aviso">Nenhum catálogo. Peça acesso a quem administra o Databricks.</div>{% endif %}
+{% elif itens is not none %}
+<h3>{% if vazias %}Tabelas vazias{% elif catalogo %}Tabelas de {{ catalogo }}{% else %}Resultado para “{{ termo }}”{% endif %} </h3>
+{% if vazias %}<div class="aviso nao-imprime">Tabelas que não devolveram nenhuma linha para a sua credencial. Entram só as já verificadas ({{ verificadas | milhar }} até agora). Para incluir as de outro catálogo, abra-o em <a href="/explorador?listar=1">Meus catálogos</a>.</div>
+<div class="so-papel">Tabelas sem nenhuma linha, entre as {{ verificadas | milhar }} verificadas até a data de geração.</div>
+{% elif itens | length >= max_lista %}<div class="aviso">Mostrando só as primeiras {{ max_lista | milhar }}. Use a busca para achar o resto.</div>{% endif %}
+{% if itens %}
+<div class="barra">
+  <label>Filtrar pelo nome<input id="filtro" type="text"></label>
+  {% if not vazias %}<label>Mostrar<select id="filtro_situacao">
+    <option value="leio">Todas que consigo ler</option><option value="vazia">Só as vazias</option><option value="tem">Só as com dados</option>
+    <option value="">Ainda não verificadas</option><option value="negada">Sem acesso</option></select></label>{% endif %}
+  <button type="button" id="verificar">Verificar de novo</button>
+  {% if not vazias %}<button type="button" id="contar_lista" disabled>Contar as linhas</button>{% endif %}
+  <small id="andamento" role="status"></small>
+</div>
+<div class="aviso" id="faltam" role="status" hidden></div>
+<table id="lista">
+  <thead><tr>{% if not catalogo %}<th>Catálogo</th>{% endif %}<th>Tabela</th>{% if em == "coluna" and not catalogo %}<th>Coluna</th>{% endif %}{% if not vazias %}<th>Descrição</th>{% endif %}<th class="n">Linhas</th><th>Dados</th></tr></thead>
+  <tbody>{% for t in itens %}{% set k = contagens.get((t.catalogo, t.esquema, t.nome)) %}
+    <tr data-catalogo="{{ t.catalogo }}" data-esquema="{{ t.esquema }}" data-tabela="{{ t.nome }}" data-situacao="{{ situacao.get((t.catalogo, t.esquema, t.nome), "") }}" data-linhas="{{ k.linhas if k and k.linhas is not none else "" }}" data-quando="{{ k.contada_em if k else "" }}" data-testada="{{ testes.get((t.catalogo, t.esquema, t.nome), "") }}">
+      {% if not catalogo %}<td>{{ t.catalogo }}</td>{% endif %}
+      <td><a href="/explorador?catalogo={{ t.catalogo | urlencode }}&amp;esquema={{ t.esquema | urlencode }}&amp;tabela={{ t.nome | urlencode }}">{{ t.esquema }}.{{ t.nome }}</a></td>
+      {% if em == "coluna" and not catalogo %}<td>{{ t.coluna }}</td>{% endif %}
+      {% if not vazias %}<td><small>{{ t.comentario | truncate(180) }}</small></td>{% endif %}<td class="n linhas"></td><td class="dados"></td></tr>
+  {% endfor %}</tbody>
+</table>
+{% elif not vazias %}<div class="aviso">Nada encontrado que a sua credencial enxergue.</div>{% endif %}
+{% elif colunas %}
+{% set k = contagens.get((catalogo, esquema, tabela)) %}
+<div class="barra">
+  <div><strong id="total" role="status">{% if k and k.linhas is not none %}{{ k.linhas | milhar }} linha(s){% elif k %}Não deu para contar em 50 segundos{% endif %}</strong>
+  <small id="quando">{% if k %}em {{ k.contada_em }}{% endif %}</small></div>
+  <button type="button" id="contar" data-catalogo="{{ catalogo }}" data-esquema="{{ esquema }}" data-tabela="{{ tabela }}" data-quando="{{ k.contada_em if k else "" }}">{% if k %}Contar de novo{% else %}Contar as linhas{% endif %}</button>
+</div>
+<div class="nao-imprime">
+<form method="post" action="/explorador/amostra">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="catalogo" value="{{ catalogo }}"><input type="hidden" name="esquema" value="{{ esquema }}"><input type="hidden" name="tabela" value="{{ tabela }}">
+  <div class="grade">
+    <div><label for="coluna_filtro">Filtrar pela coluna <small>(opcional)</small></label>
+    <select id="coluna_filtro" name="coluna_filtro"><option value="">(sem filtro)</option>{% for x in colunas %}<option value="{{ x.nome }}"{% if x.nome == coluna_filtro %} selected{% endif %}>{{ x.nome }}</option>{% endfor %}</select></div>
+    <div><label for="texto">que contém</label><input id="texto" name="texto" type="text" maxlength="200" value="{{ texto }}"></div>
+  </div>
+  <button type="submit">Ver até {{ max_amostra }} linhas</button>
+</form>
+{% if linhas is not none %}
+<h3>Amostra ({{ linhas | length }} linha(s))</h3>
+{% if linhas %}<div class="rolagem"><table>
+  <thead><tr>{% for x in colunas %}<th>{{ x.nome }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for l in linhas %}<tr>{% for v in l %}<td>{{ v | valor(colunas[loop.index0].tipo) }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>{% else %}<div class="aviso">Nenhuma linha{% if texto %} com esse filtro{% endif %}.</div>{% endif %}
+{% endif %}
+</div>
+{{ consulta() }}
+<h3>Colunas ({{ colunas | length }})</h3>
+<table>
+  <thead><tr><th>Coluna</th><th>Tipo</th><th>Descrição</th></tr></thead>
+  <tbody>{% for x in colunas %}<tr><td>{{ x.nome }}</td><td><small>{{ x.tipo | truncate(80) }}</small></td><td><small>{{ x.comentario }}</small></td></tr>{% endfor %}</tbody>
+</table>
+{% elif sql is not none %}{{ consulta() }}
+{% elif not erro %}
+<div class="aviso">Comece por <a href="/explorador?listar=1">Meus catálogos</a> ou procure por uma palavra. O programa testa a leitura e esconde o que a sua credencial não consegue ler.</div>
+{% endif %}
+</main>
+<script>
+const TEXTO = { tem: "tem dados", vazia: "vazia", negada: "sem permissão de leitura", semtabela: "sem tabelas visíveis" };
+const CLASSE = { tem: "confere", vazia: "vazia", negada: "parcial", semtabela: "vazia" };
+const LIMITE_AUTOMATICO = 200;  // acima disso, só verifica quando o usuário pede (cada tabela é uma consulta)
+async function consultar(dados, contar) {
+  const corpo = new URLSearchParams({ catalogo: dados.catalogo, esquema: dados.esquema, tabela: dados.tabela, contar: contar ? "1" : "" });
+  try {
+    const r = await fetch("/explorador/verificar", { method: "POST", headers: { "X-CSRF-Token": "{{ csrf_token }}" }, body: corpo });
+    const d = await r.json();
+    // sem “situacao”: o programa foi reaberto e esta página ficou velha
+    return d.situacao ? d : { situacao: "erro", mensagem: "recarregue a página" };
+  } catch (e) { return { situacao: "erro", mensagem: "não foi possível verificar" }; }
+}
+const milhar = (n) => Number(n).toLocaleString("pt-BR");
+const linhasLista = [...document.querySelectorAll("#lista tbody tr")];
+const soCatalogos = linhasLista.length > 0 && !linhasLista[0].dataset.tabela;
+const filtro = document.getElementById("filtro"), mostrar = document.getElementById("filtro_situacao"), faltam = document.getElementById("faltam"), todos = document.getElementById("mostrar_todos");
+const botao = document.getElementById("verificar"), andamento = document.getElementById("andamento");
+const botaoContar = document.getElementById("contar_lista");
+let contando = false;
+const paginaVazias = {{ "true" if vazias else "false" }};
+function pintar(l, mensagem) {
+  const s = l.dataset.situacao, celula = l.querySelector(".dados");
+  celula.textContent = mensagem || (soCatalogos && (s === "tem" || s === "vazia") ? "Acesso Leitura" : TEXTO[s] || "");
+  const quando = l.dataset.quando, linhas = l.querySelector(".linhas");
+  if (linhas) {
+    linhas.textContent = s === "vazia" ? "0" : s !== "tem" ? "" : l.dataset.linhas ? milhar(l.dataset.linhas) : quando ? "não deu para contar" : "";
+    if (s === "tem" && !quando && !mensagem) {
+      linhas.append(Object.assign(document.createElement("button"), { type: "button", className: "contar-linha", textContent: "contar" }),
+                    Object.assign(document.createElement("span"), { className: "so-papel", textContent: "não contada" }));
+    }
+    const nota = (alvo, texto) => alvo.append(Object.assign(document.createElement("small"), { textContent: ` ${texto}` }));
+    if (s === "tem" && quando && !mensagem) nota(linhas, `em ${quando}`);
+    if (["tem", "vazia"].includes(s) && !mensagem) nota(celula, l.dataset.testada ? `verificada em ${l.dataset.testada}` : "verificada em data não guardada");
+    // no PDF de vazias não entra a que o teste novo mostrou ter dados (ou que perdeu o acesso)
+    l.classList.toggle("nao-imprime", paginaVazias && ["tem", "negada"].includes(s));
+  }
+  celula.className = "dados " + (soCatalogos && s === "vazia" ? "confere" : CLASSE[s] || (mensagem ? "parcial" : ""));
+}
+function aplicarFiltro() {
+  const termo = (filtro?.value || "").toLowerCase();
+  let ocultas = 0;
+  for (const l of linhasLista) {
+    const s = l.dataset.situacao, semAcesso = !todos?.checked && ["negada", "semtabela"].includes(s);
+    if (semAcesso) ocultas++;
+    const fora = mostrar && mostrar.value !== "leio" ? s !== mostrar.value : semAcesso;
+    l.hidden = fora || !l.textContent.toLowerCase().includes(termo);
+  }
+  if (mostrar) {
+    const n = {};
+    for (const l of linhasLista) n[l.dataset.situacao] = (n[l.dataset.situacao] || 0) + 1;
+    n.leio = linhasLista.length - (n.negada || 0);
+    for (const o of mostrar.options) o.textContent = `${o.dataset.nome ??= o.textContent} (${milhar(n[o.value] || 0)})`;
+    // sem este aviso, “só as vazias” numa lista não verificada pareceria dizer que não há nenhuma
+    faltam.hidden = !(mostrar.value === "vazia" && n[""]);
+    faltam.textContent = `Faltam verificar ${milhar(n[""] || 0)} tabelas desta lista: entre elas pode haver outras vazias.`;
+  }
+  document.getElementById("andamento").dataset.ocultas = ocultas;
+  rotularContagem();
+  return ocultas;
+}
+function resumir(prefixo) {
+  const ocultas = aplicarFiltro();
+  const pendentes = linhasLista.filter((l) => !l.dataset.situacao).length;
+  const semConta = soCatalogos ? 0 : linhasLista.filter((l) => l.dataset.situacao === "tem" && !l.dataset.linhas).length;
+  const agoraTem = paginaVazias ? linhasLista.filter((l) => l.dataset.situacao === "tem").length : 0;
+  andamento.textContent = [prefixo, agoraTem && `${milhar(agoraTem)} agora com dados`, ocultas && `${milhar(ocultas)} sem acesso${mostrar?.value === "negada" ? "" : ", ocultas"}`,
+    pendentes && `${milhar(pendentes)} ainda não verificadas`, semConta && `${milhar(semConta)} sem contagem`]
+    .filter(Boolean).join("; ");
+}
+let rodando = false;
+async function verificarLista(linhas) {
+  rodando = true; botao.textContent = "Parar";
+  // a busca por coluna repete a tabela: consulta uma vez e preenche todas as linhas dela
+  const chave = (l) => JSON.stringify([l.dataset.catalogo, l.dataset.esquema, l.dataset.tabela]);
+  const grupos = new Map();
+  for (const l of linhasLista) grupos.set(chave(l), [...(grupos.get(chave(l)) || []), l]);
+  let fila = [...new Set(linhas.map(chave))].map((k) => grupos.get(k));
+  const total = fila.length; let feitas = 0;
+  async function trabalhador() {
+    while (rodando && fila.length) {
+      const grupo = fila.shift(), d0 = grupo[0].dataset;
+      for (const l of grupo) pintar(l, "…");
+      const d = await consultar(d0, false);
+      let atingidas = grupo;
+      if (d.situacao === "negada" && d.alcance !== "tabela") {  // o esquema ou o catálogo inteiro: não testa o resto
+        const mesma = (l) => l.dataset.catalogo === d0.catalogo && (d.alcance === "catalogo" || l.dataset.esquema === d0.esquema);
+        atingidas = soCatalogos && d.alcance === "esquema" ? [] : linhasLista.filter(mesma);
+        const antes = fila.length;
+        if (!soCatalogos) fila = fila.filter((g) => !mesma(g[0]));
+        feitas += antes - fila.length;
+      }
+      // na lista de catálogos, só a negativa do catálogo inteiro esconde; o resto se resolve ao abrir
+      if (soCatalogos && (d.situacao === "negada" && d.alcance !== "catalogo")) {
+        for (const l of grupo) { l.dataset.situacao = "parcial"; pintar(l, "abra para ver"); }
+      } else for (const l of atingidas) {
+        // mudou a situação: a contagem antiga não vale mais (o programa também a apaga)
+        if (d.situacao !== "erro" && l.dataset.situacao !== d.situacao) { l.dataset.linhas = ""; l.dataset.quando = ""; }
+        l.dataset.situacao = d.situacao === "erro" ? "" : d.situacao;
+        l.dataset.testada = d.testada_em || "";
+        pintar(l, d.situacao === "erro" ? d.mensagem : "");
+      }
+      feitas++;
+      resumir(`${feitas} de ${total} verificadas`);
+    }
+  }
+  await Promise.all([trabalhador(), trabalhador(), trabalhador()]);
+  rodando = false; botao.disabled = false; botao.textContent = "Verificar de novo";
+  resumir(feitas < total ? "Parado" : "Pronto");
+}
+if (botao) {
+  filtro?.addEventListener("input", aplicarFiltro);
+  todos?.addEventListener("change", aplicarFiltro);
+  mostrar?.addEventListener("change", () => resumir(""));
+  for (const l of linhasLista) pintar(l);
+  const pendentes = () => linhasLista.filter((l) => !l.dataset.situacao);
+  botao.addEventListener("click", () => {
+    if (rodando) { rodando = false; botao.disabled = true; botao.textContent = "Parando…"; return; }  // espera as que já saíram
+    const termo = (filtro?.value || "").toLowerCase();
+    const lista = linhasLista.filter((l) => l.dataset.situacao !== "semtabela" && l.textContent.toLowerCase().includes(termo)
+      && (!mostrar || mostrar.value === "leio" || l.dataset.situacao === mostrar.value));
+    // havendo pendentes, testa essas e as vazias (podem ter recebido dados); sem pendentes, refaz tudo
+    verificarLista(lista.some((l) => !l.dataset.situacao) ? lista.filter((l) => ["", "vazia"].includes(l.dataset.situacao)) : lista);
+  });
+  resumir("");
+  const n = pendentes().length;
+  if (n > LIMITE_AUTOMATICO) botao.textContent = soCatalogos ? `Verificar os ${n} catálogos` : `Verificar o acesso às ${milhar(n)} tabelas`;
+  else if (n) verificarLista(pendentes());
+}
+// Contar é por pedido: cada contagem lê a tabela inteira no SQL warehouse (pode passar de 50 s em view pesada).
+function semContagem() { return linhasLista.filter((l) => !l.hidden && l.dataset.situacao === "tem" && !l.dataset.quando); }
+function rotularContagem() {
+  if (!botaoContar || contando) return;
+  const n = semContagem().length;
+  botaoContar.disabled = n === 0;
+  botaoContar.textContent = n ? `Contar as linhas das ${milhar(n)} à mostra` : "Contar as linhas";
+}
+async function contarUma(l) {
+  pintar(l, "…");
+  const d = await consultar(l.dataset, true);
+  if (d.situacao === "erro" || !d.contada_em) { pintar(l, d.mensagem); return; }
+  l.dataset.situacao = d.situacao; l.dataset.linhas = d.linhas ?? ""; l.dataset.quando = d.contada_em; l.dataset.testada = d.testada_em || "";
+  pintar(l, "");
+}
+async function contarLista(linhas) {
+  contando = true; botaoContar.textContent = "Parar";
+  const fila = [...linhas]; const total = fila.length; let feitas = 0;
+  async function trabalhador() {
+    while (contando && fila.length) { await contarUma(fila.shift()); feitas++; andamento.textContent = `${milhar(feitas)} de ${milhar(total)} contadas`; }
+  }
+  await Promise.all([trabalhador(), trabalhador()]);  // 2 por vez: contar pesa mais que verificar
+  const parou = feitas < total; contando = false; botaoContar.disabled = false;
+  resumir(parou ? "Contagem parada" : "Contagem pronta"); rotularContagem();
+}
+botaoContar?.addEventListener("click", () => {
+  if (contando) { contando = false; botaoContar.disabled = true; botaoContar.textContent = "Parando…"; return; }
+  contarLista(semContagem());
+});
+document.querySelector("#lista tbody")?.addEventListener("click", async (e) => {
+  if (!e.target.classList?.contains("contar-linha")) return;
+  await contarUma(e.target.closest("tr")); resumir("");
+});
+// PDF: o navegador imprime só o que está à mostra (filtros valem). O título do documento vira o nome sugerido do arquivo.
+const tituloOriginal = document.title;
+function montarNota() {
+  const quando = new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  const partes = [`Gerado em ${quando}`];  // só fato: nada de orientação para quem opera a tela
+  if (mostrar && mostrar.value !== "leio") partes.push(`mostrando: ${mostrar.selectedOptions[0].dataset.nome.toLowerCase()}`);
+  if (filtro?.value.trim()) partes.push(`nome contém “${filtro.value.trim()}”`);
+  nota.textContent = partes.join("; ") + ".";
+  document.title = `${tituloOriginal.replace("Apuração CBS — ", "")} ${new Date().toISOString().slice(0, 10)}`;
+}
+const nota = document.getElementById("nota_relatorio");
+addEventListener("beforeprint", montarNota);
+addEventListener("afterprint", () => { document.title = tituloOriginal; });
+document.getElementById("gerar_pdf")?.addEventListener("click", () => { montarNota(); print(); });
+const contar = document.getElementById("contar");
+async function contarTabela() {
+  const total = document.getElementById("total"), quando = document.getElementById("quando");
+  contar.disabled = true; total.textContent = "Contando…"; quando.textContent = "";
+  const d = await consultar(contar.dataset, true);
+  total.textContent = d.linhas != null ? `${milhar(d.linhas)} linha(s)` : d.contada_em ? "Não deu para contar em 50 segundos" : d.mensagem;
+  quando.textContent = d.contada_em ? `em ${d.contada_em}` : "";
+  contar.disabled = false; contar.textContent = "Contar de novo";
+}
+contar?.addEventListener("click", contarTabela);
+
+const formSql = document.getElementById("form_sql");
+formSql?.querySelector(".modelos")?.addEventListener("click", (e) => {
+  if (!e.target.dataset.sql) return;
+  const campo = document.getElementById("sql");
+  campo.value = e.target.dataset.sql; campo.focus();
+});
+formSql?.addEventListener("submit", () => {
+  const b = formSql.querySelector("[type=submit]");
+  b.disabled = true; b.textContent = "Consultando…";
+  // “voltar” do navegador traz a página como estava: o botão precisa funcionar de novo
+  addEventListener("pageshow", () => { b.disabled = false; b.textContent = "Rodar consulta"; }, { once: true });
+});
+</script>
+</body>
+</html>

@@ -1,4 +1,10 @@
+import os
 import socket
+import subprocess
+import sys
+import threading
+import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -9,7 +15,8 @@ from apuracao_cbs import __main__ as principal
 @pytest.fixture
 def espiao(monkeypatch):
     chamadas = {"uvicorn": None, "navegador": [], "app": None}
-    monkeypatch.setattr(principal.uvicorn, "run", lambda app, **kw: chamadas.update(uvicorn=(app, kw)))
+    monkeypatch.setattr(principal.uvicorn, "Config", lambda app, **kw: (app, kw))
+    monkeypatch.setattr(principal.uvicorn, "Server", lambda config: SimpleNamespace(run=lambda: chamadas.update(uvicorn=config)))
     monkeypatch.setattr(principal, "_agendar_navegador", lambda url: chamadas["navegador"].append(url))
 
     def falso_criar_app(pasta, cofre, fabrica, **kw):
@@ -190,3 +197,96 @@ def test_pasta_relativa_vira_caminho_absoluto(espiao, tmp_path, monkeypatch, cap
     monkeypatch.chdir(tmp_path)
     principal.main(["--sem-navegador", "--pasta-dados", "dados_locais"])
     assert espiao["app"] == (tmp_path / "dados_locais").resolve() and espiao["app"].is_absolute()
+
+
+# ---------------- abrir de novo encerra o anterior ----------------
+def _abrir(pasta):
+    return subprocess.Popen(
+        [sys.executable, "-m", "apuracao_cbs", "--sem-navegador", "--pasta-dados", str(pasta)],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+
+
+def _ate_subir(processo):
+    lidas = []
+    for linha in processo.stdout:
+        lidas.append(linha)
+        if "Para encerrar" in linha:
+            return "".join(lidas)
+    raise AssertionError("não subiu: " + "".join(lidas))
+
+
+def test_abrir_de_novo_encerra_o_anterior_e_so_na_mesma_pasta(tmp_path):
+    (tmp_path / "a").mkdir()
+    abertos = [_abrir(tmp_path / "a"), _abrir(tmp_path / "b")]
+    try:
+        for p in abertos:
+            _ate_subir(p)
+        abertos.append(_abrir(tmp_path / "a"))
+        assert "já estava aberto" in _ate_subir(abertos[2])
+        assert abertos[0].wait(timeout=5) == 0                      # saiu sozinho, sem ser morto
+        assert abertos[1].poll() is None and abertos[2].poll() is None
+        abertos[2].kill()                                           # fechado no X: não pode travar o próximo
+        abertos[2].wait(timeout=5)
+        abertos.append(_abrir(tmp_path / "a"))
+        assert "já estava aberto" not in _ate_subir(abertos[3])
+    finally:
+        for p in abertos:
+            p.kill()
+            p.wait(timeout=5)
+            p.stdout.close()
+
+
+def test_o_anterior_termina_o_pedido_em_andamento_antes_de_sair(tmp_path, monkeypatch):
+    """Um pedido de DARF cortado no meio deixaria dúvida se a Receita o recebeu."""
+    import httpx
+    from fastapi import FastAPI
+
+    app, entrou, saida = FastAPI(), threading.Event(), {}
+
+    @app.get("/lento")
+    def lento():
+        entrou.set()
+        time.sleep(1.5)
+        saida["terminou"] = time.monotonic()
+        return "ok"
+
+    monkeypatch.setattr(principal, "criar_app", lambda *a, **kw: app)
+    porta = _porta_livre()
+    antigo = threading.Thread(target=principal.main, daemon=True,
+                              args=(["--sem-navegador", "--porta", str(porta), "--pasta-dados", str(tmp_path)],))
+    antigo.start()
+
+    def pedir():
+        for _ in range(50):
+            try:
+                saida["resposta"] = httpx.get(f"http://127.0.0.1:{porta}/lento", timeout=10).status_code
+                return
+            except httpx.ConnectError:
+                time.sleep(0.1)
+
+    cliente = threading.Thread(target=pedir, daemon=True)
+    cliente.start()
+    assert entrou.wait(10)
+    nova = principal.Instancia(tmp_path)
+    try:
+        assert nova.assumir(lambda: None, espera=10)
+        assumiu = time.monotonic()
+        cliente.join(5)
+        antigo.join(5)
+        assert saida["resposta"] == 200 and saida["terminou"] <= assumiu and not antigo.is_alive()
+    finally:
+        nova.soltar()
+
+
+def test_se_o_anterior_nao_sai_avisa_e_nao_sobe(espiao, tmp_path, capsys, monkeypatch):
+    presa = principal.Instancia(tmp_path)
+    assert presa.assumir(lambda: None)
+    original = principal.Instancia.assumir
+    monkeypatch.setattr(principal.Instancia, "assumir", lambda self, aviso: original(self, aviso, espera=0.3))
+    try:
+        assert principal.main(["--sem-navegador", "--pasta-dados", str(tmp_path)]) == 1
+    finally:
+        presa.soltar()
+    assert "Feche a outra janela" in capsys.readouterr().out and espiao["uvicorn"] is None
+    assert not (tmp_path / "encerrar.pedido").exists()

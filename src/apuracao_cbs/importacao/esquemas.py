@@ -163,7 +163,7 @@ DATASETS: dict[str, Dataset] = {
             (
                 Coluna("cnpj", _cnpj),
                 Coluna("nome", _texto("Informe o nome do estabelecimento.")),
-                Coluna("tipo", _vocabulario("loja", "sels", "igreja", "escola", "outro")),
+                Coluna("tipo", _vocabulario("loja", "sels", "igreja", "escola", "assistencia", "outro")),
                 Coluna("vende", _vocabulario("S", "N", maiusculas=True)),
                 Coluna("enquadramento_imunidade", _opcional(_vocabulario("religiosa", "educacao", "assistencia", "nenhum")), False),
                 Coluna("ativo", _opcional(_vocabulario("S", "N", maiusculas=True), "S"), False),

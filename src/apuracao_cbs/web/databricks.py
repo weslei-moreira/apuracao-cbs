@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -16,7 +17,9 @@ from starlette.concurrency import run_in_threadpool
 
 from apuracao_cbs.config.cofre import Cofre, Credenciais
 from apuracao_cbs.config.configuracao import carregar_configuracao
+from apuracao_cbs.config.matrizes import Matrizes
 from apuracao_cbs.dados.banco import Banco
+from apuracao_cbs.databricks.acesso import AcessoDatabricks
 from apuracao_cbs.databricks.cliente import ClienteDatabricks, ErroDatabricks
 from apuracao_cbs.databricks.conexao import (
     ID_TOKEN_PESSOAL,
@@ -27,9 +30,10 @@ from apuracao_cbs.databricks.conexao import (
     salvar_conexao,
     usa_token_pessoal,
 )
-from apuracao_cbs.databricks.entidades import CAMPOS, ler_entidades, separar, sugerir_colunas
+from apuracao_cbs.databricks.entidades import CAMPOS, conferir_matriz, ler_entidades, separar, sugerir_colunas
 from apuracao_cbs.importacao.esquemas import DATASETS
 from apuracao_cbs.importacao.servico import ImportacaoInvalida, ServicoImportacao
+from apuracao_cbs.web.explorador import registrar_explorador
 
 _jinja = Environment(
     loader=FileSystemLoader(Path(__file__).parent / "templates"),
@@ -45,6 +49,7 @@ def contexto_da_conexao(pasta_dados: Path, cofre: Cofre) -> dict:
         "host": conexao.host if conexao else "", "warehouse_id": conexao.warehouse_id if conexao else "",
         "modo": "token" if pessoal else "servico", "client_id": "" if pessoal else cred.client_id,
         "salva": conexao is not None and cred is not None,
+        "explorador": conexao is not None and conexao.explorador,
     }
 
 
@@ -54,9 +59,24 @@ def registrar_databricks(
 ) -> None:
     servico = ServicoImportacao(Banco(pasta_dados / "dados.db"))
 
+    clientes: dict[tuple, ClienteDatabricks] = {}
+    trava = threading.Lock()
+
     def cliente() -> ClienteDatabricks | None:
         conexao, cred = carregar_conexao(pasta_dados), cofre.ler()
-        return ClienteDatabricks(conexao, cred, transporte) if conexao and cred else None
+        if not (conexao and cred):
+            clientes.clear()
+            return None
+        # Um cliente (e seu token) por conexão: verificar mil tabelas não pede mil tokens.
+        chave = (conexao.host, conexao.warehouse_id, cred.client_id, cred.client_secret)
+        with trava:
+            if chave not in clientes:
+                clientes.clear()
+                clientes[chave] = ClienteDatabricks(conexao, cred, transporte)
+            return clientes[chave]
+
+    acesso = AcessoDatabricks(Banco(pasta_dados / "dados.db"))
+    registrar_explorador(app, pasta_dados, exigir_csrf, cliente, acesso)
 
     # ---------------- conexão ----------------
     @app.post("/databricks/conexao", response_class=HTMLResponse)
@@ -89,7 +109,9 @@ def registrar_databricks(
             segredo = salvo.client_secret
         if anterior and anterior.host == conexao.host:
             conexao.origem = anterior.origem
+        conexao.explorador = anterior is not None and anterior.explorador
         cofre.gravar(Credenciais(identificacao, segredo))
+        acesso.limpar()  # outra credencial pode ler outras tabelas
         salvar_conexao(conexao, pasta_dados)
         return RedirectResponse("/?ok=databricks", status_code=303)
 
@@ -109,26 +131,54 @@ def registrar_databricks(
     def remover(request: Request, csrf_token: str = Form("")):
         exigir_csrf(request, csrf_token)
         cofre.apagar()
+        acesso.limpar()
         apagar_conexao(pasta_dados)
         return RedirectResponse("/?ok=databricks-removida", status_code=303)
 
     # ---------------- importação de entidades ----------------
+    matrizes = Matrizes(Banco(pasta_dados / "dados.db"))
+
+    def escolher_matriz(codigo: str):
+        """(lista, escolhida, raiz): a matriz pedida; senão a da raiz configurada; senão a primeira.
+        Sem matrizes cadastradas, vale o CNPJ base da Configuração."""
+        lista = matrizes.listar()
+        config = carregar_configuracao(pasta_dados)
+        escolhida = (next((m for m in lista if m.cod_entidade == codigo), None)
+                     or next((m for m in lista if config and m.raiz == config.cnpj_base), None)
+                     or (lista[0] if lista else None))
+        return lista, escolhida, (escolhida.raiz if escolhida else (config.cnpj_base if config else None))
+
     def pagina(status: int = 200, **extra) -> HTMLResponse:
-        config, conexao = carregar_configuracao(pasta_dados), carregar_conexao(pasta_dados)
+        lista, escolhida, raiz = escolher_matriz(extra.pop("matriz", ""))
         contexto = {
-            "raiz": config.cnpj_base if config else None, "conectado": cliente() is not None,
-            "csrf_token": app.state.csrf_token, "campos": CAMPOS, "origem": conexao.origem if conexao else None,
-            "catalogo": "", "tabela": "", "catalogos": [], "tabelas": [], "colunas": [], "escolha": {},
-            "previa": None, "assinatura": "", "erro": None, "sucesso": None, "atualizar": False, **extra}
+            "raiz": raiz, "matrizes": lista, "matriz": escolhida.cod_entidade if escolhida else "",
+            "conectado": cliente() is not None, "csrf_token": app.state.csrf_token, "campos": CAMPOS,
+            "catalogo": "", "tabela": "", "catalogos": [], "tabelas": [], "colunas": [], "escolha": {}, "salvo": False,
+            "previa": None, "assinatura": "", "aviso_matriz": None, "erro": None, "sucesso": None, "atualizar": False,
+            **extra}
         return HTMLResponse(_jinja.get_template("databricks.html").render(**contexto), status_code=status)
 
     @app.get("/importar/databricks", response_class=HTMLResponse)
-    def escolher(listar: str = "", catalogo: str = "", tabela: str = ""):
+    def escolher(listar: str = "", catalogo: str = "", tabela: str = "", matriz: str = "",
+                 novas: str = "", atualizadas: str = ""):
         """Um passo por vez, e só consulta o Databricks quando o usuário pede."""
         catalogo, tabela = catalogo.strip(), tabela.strip()
         c = cliente()
-        dados: dict = {"catalogo": catalogo, "tabela": tabela}
-        if c is None or not (listar or catalogo):
+        dados: dict = {"catalogo": catalogo, "tabela": tabela, "matriz": matriz}
+        if all(n.isascii() and n.isdigit() for n in (novas, atualizadas)):  # veio de uma importação de outra matriz
+            _, escolhida, raiz = escolher_matriz(matriz)
+            config = carregar_configuracao(pasta_dados)
+            dados["sucesso"] = (f"Do Databricks, para {escolhida.acronimo if escolhida else raiz}: {int(novas)} incluído(s) e "
+                                f"{int(atualizadas)} atualizado(s)." + (
+                                    f" Para ver e usar esse cadastro, escolha a raiz {raiz} no CNPJ base da Configuração."
+                                    if config is None or config.cnpj_base != raiz else ""))
+        if c is None:
+            return pagina(**dados)
+        if not (listar or catalogo):
+            conexao = carregar_conexao(pasta_dados)
+            if conexao and conexao.origem:  # tabela padrão: a última usada, com as colunas guardadas, sem consultar
+                dados.update(catalogo=conexao.origem.catalogo, tabela=conexao.origem.tabela,
+                             escolha=conexao.origem.colunas, salvo=True)
             return pagina(**dados)
         try:
             if not catalogo:
@@ -145,7 +195,7 @@ def registrar_databricks(
                 conexao = carregar_conexao(pasta_dados)
                 origem = conexao.origem if conexao else None
                 usada = origem is not None and (origem.catalogo, origem.tabela) == (catalogo, tabela)
-                dados["escolha"] = origem.colunas if usada else sugerir_colunas(dados["colunas"])
+                dados["escolha"] = {**sugerir_colunas(dados["colunas"]), **(origem.colunas if usada else {})}
         except ErroDatabricks as erro:
             return pagina(502, **{**dados, "erro": str(erro)})
         return pagina(**dados)
@@ -158,20 +208,27 @@ def registrar_databricks(
         return await run_in_threadpool(_importar, campos)
 
     def _importar(form: dict[str, str]):
-        config, c = carregar_configuracao(pasta_dados), cliente()
-        if config is None or c is None:
-            return pagina(422, erro="Configure o CNPJ base e a conexão com o Databricks antes de importar.")
-        raiz = config.cnpj_base
+        c = cliente()
+        pedido = form.get("matriz", "").strip()
+        lista, escolhida, raiz = escolher_matriz(pedido)
         catalogo, tabela = form.get("catalogo", "").strip(), form.get("tabela", "").strip()
         escolha = {campo.nome: form.get(f"col_{campo.nome}", "") for campo in CAMPOS}
-        atualizar = form.get("atualizar") == "sim"
-        assinatura = json.dumps([catalogo, tabela, escolha, atualizar], ensure_ascii=False)
+        atualizar, salvo = form.get("atualizar") == "sim", form.get("salvo") == "1"
+        cod = escolhida.cod_entidade if escolhida else ""
+        assinatura = json.dumps([catalogo, tabela, escolha, atualizar, cod, raiz], ensure_ascii=False)
         dados: dict = {"catalogo": catalogo, "tabela": tabela, "escolha": escolha, "atualizar": atualizar,
-                       "assinatura": assinatura}
+                       "assinatura": assinatura, "salvo": salvo, "matriz": pedido}
+        if c is None or raiz is None:
+            return pagina(422, erro="Cadastre a matriz (ou informe o CNPJ base) e a conexão com o Databricks antes de importar.", **dados)
+        if lista and pedido != cod:  # nunca importa numa matriz que o usuário não escolheu
+            return pagina(422, erro=(f"A matriz {pedido} não está mais cadastrada. Escolha outra." if pedido
+                                     else "Escolha a matriz que será importada."), **dados)
         try:
-            esquema, _, nome = tabela.partition(".")
-            dados["colunas"] = c.colunas(catalogo, esquema, nome)
+            if not salvo:
+                esquema, _, nome = tabela.partition(".")
+                dados["colunas"] = c.colunas(catalogo, esquema, nome)
             leitura = ler_entidades(c, catalogo, tabela, escolha, raiz)
+            dados["aviso_matriz"] = conferir_matriz(c, catalogo, tabela, escolha, cod, raiz) if escolhida else None
         except ErroDatabricks as erro:
             return pagina(502, erro=str(erro), **dados)
         novas, mudadas = separar(leitura.entidades, servico.ler("estabelecimentos", raiz), atualizar)
@@ -194,4 +251,8 @@ def registrar_databricks(
         if conexao:
             salvar_conexao(conexao.model_copy(update={
                 "origem": Origem(catalogo=catalogo, tabela=tabela, colunas=escolha)}), pasta_dados)
-        return RedirectResponse(f"/estabelecimentos?novas={len(novas)}&atualizadas={len(mudadas)}", status_code=303)
+        config = carregar_configuracao(pasta_dados)
+        contagem = f"novas={len(novas)}&atualizadas={len(mudadas)}"
+        if config is not None and config.cnpj_base == raiz:
+            return RedirectResponse(f"/estabelecimentos?{contagem}", status_code=303)
+        return RedirectResponse(f"/importar/databricks?matriz={cod}&{contagem}", status_code=303)

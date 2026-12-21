@@ -24,12 +24,14 @@ class Campo:
 
 
 CAMPOS = (
-    Campo("cnpj", "CNPJ", "", True, ("cnpj", "nrdocumento", "nr_documento", "nr_cnpj", "num_cnpj", "documento")),
+    Campo("cnpj", "CNPJ", "", True, ("cnpj", "documento_legal", "nrdocumento", "nr_documento", "nr_cnpj", "num_cnpj", "documento")),
     Campo("nome", "Nome", "", True, ("nome", "nome_entidade", "nm_entidade", "razao_social", "nome_fantasia", "descricao")),
     Campo("tipo", "Tipo", "ajuda a separar loja, SELS, igreja e escola", False, ("tipo", "tipo_entidade", "categoria")),
     Campo("situacao", "Situação", "1/0, S/N ou ativo/inativo", False, ("status", "situacao", "ativo", "ativa")),
     Campo("principal", "Linha principal", "se o CNPJ se repete, vale a linha em que esta coluna é 1", False,
           ("matriz_venda", "principal")),
+    Campo("codigo", "Código da entidade", "confere se a matriz escolhida é a certa", False,
+          ("codigo", "cod_entidade", "codigo_entidade")),
 )
 _INATIVO = {"0", "n", "nao", "false", "inativo", "inativa", "i", "0.0",
             "baixado", "baixada", "encerrado", "encerrada", "suspenso", "suspensa"}
@@ -39,6 +41,7 @@ _REGRAS = (
     ("loja", r"\blojas?\b|\bstores?\b|\blivraria"),
     ("igreja", r"\bigrejas?\b"),
     ("escola", r"\bescolas?\b|\bcolegios?\b|educac|\bfaculdades?\b|\binternatos?\b"),
+    ("assistencia", r"\bassistencia(l|is)?\b|\badra\b|\bcreches?\b|\basilos?\b"),
     ("outro", r"\bassociacao\b|\bmissao\b|\buniao\b"),
 )
 
@@ -98,6 +101,36 @@ def montar(linhas: Iterable[list[str | None]]) -> LeituraEntidades:
     return LeituraEntidades(entidades, total, sorted(invalidos))
 
 
+def _sql_cnpj(coluna: str) -> str:
+    limpo = f"regexp_replace(upper(CAST({entre_crases(coluna)} AS STRING)), '[^0-9A-Z]', '')"
+    # coluna numérica perde o zero à esquerda (12 ou 13 dígitos); CPF, com 11, fica como está
+    return f"CASE WHEN {limpo} RLIKE '^[0-9]{{12,13}}$' THEN lpad({limpo}, 14, '0') ELSE {limpo} END"
+
+
+def conferir_matriz(cliente: ClienteDatabricks, catalogo: str, tabela: str, colunas: dict[str, str],
+                    cod_entidade: str, raiz: str) -> str | None:
+    """Aviso se o código da matriz, na tabela, não tem CNPJ da raiz cadastrada (código ou raiz digitados errado)."""
+    if not colunas.get("codigo") or not colunas.get("cnpj"):
+        return None
+    esquema, _, nome = tabela.partition(".")
+    try:
+        linhas = cliente.consultar(
+            f"SELECT {_sql_cnpj(colunas['cnpj'])} FROM {entre_crases(catalogo)}.{entre_crases(esquema)}.{entre_crases(nome)} "
+            # coluna numérica decimal devolve “1234.0”: tira o “.0” para comparar
+            f"WHERE regexp_replace(CAST({entre_crases(colunas['codigo'])} AS STRING), '[.]0+$', '') = :cod LIMIT 5",
+            {"cod": cod_entidade})
+    except ErroDatabricks as erro:  # a conferência é um extra: não impede a importação
+        return f"Não consegui conferir o código da matriz ({erro}). Confira a coluna do código."
+    documentos = [(l[0] or "") for l in linhas]
+    if not documentos:
+        return f"O código {cod_entidade} não existe nessa tabela. Confira o código da matriz na Configuração."
+    if not any(d.startswith(raiz) for d in documentos):
+        achada = next((d[:8] for d in documentos if d), "sem CNPJ")
+        return (f"Na tabela, o código {cod_entidade} tem a raiz {achada}, e não a {raiz} cadastrada. "
+                "Confira a matriz na Configuração antes de importar.")
+    return None
+
+
 def ler_entidades(cliente: ClienteDatabricks, catalogo: str, tabela: str, colunas: dict[str, str], raiz: str) -> LeituraEntidades:
     """Busca só os CNPJs da raiz configurada."""
     for campo in CAMPOS:
@@ -110,9 +143,7 @@ def ler_entidades(cliente: ClienteDatabricks, catalogo: str, tabela: str, coluna
     def coluna(campo: str) -> str:
         return f"CAST({entre_crases(colunas[campo])} AS STRING)" if colunas.get(campo) else "CAST(NULL AS STRING)"
 
-    limpo = f"regexp_replace(upper({coluna('cnpj')}), '[^0-9A-Z]', '')"
-    # coluna numérica perde o zero à esquerda (12 ou 13 dígitos); CPF, com 11, fica como está
-    cnpj = f"CASE WHEN {limpo} RLIKE '^[0-9]{{12,13}}$' THEN lpad({limpo}, 14, '0') ELSE {limpo} END"
+    cnpj = _sql_cnpj(colunas["cnpj"])
     selecao = ", ".join([f"{cnpj} AS cnpj", *(f"{coluna(c.nome)} AS {c.nome}" for c in CAMPOS[1:])])
     return montar(cliente.consultar(
         f"SELECT {selecao} FROM {entre_crases(catalogo)}.{entre_crases(esquema)}.{entre_crases(nome)} "

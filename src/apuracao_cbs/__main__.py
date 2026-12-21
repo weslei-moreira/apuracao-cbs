@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib
 import os
 import secrets
@@ -21,6 +22,7 @@ from apuracao_cbs import __version__
 from apuracao_cbs.config.cofre import CofreWindows, Credenciais
 from apuracao_cbs.config.configuracao import Configuracao
 from apuracao_cbs.databricks.conexao import SERVICO_COFRE
+from apuracao_cbs.instancia import Instancia
 from apuracao_cbs.rfb.cliente import ClienteReceita
 from apuracao_cbs.rfb.schemas import carregar_schema
 from apuracao_cbs.rfb.token import GerenteToken
@@ -68,7 +70,7 @@ def _porta_em_uso(porta: int) -> bool:
 
 
 TELAS_OBRIGATORIAS = {"configuracao", "consultas", "darf", "darf_detalhe", "importar",
-                      "estabelecimentos", "conciliacao", "simulador", "databricks"}
+                      "estabelecimentos", "conciliacao", "simulador", "databricks", "explorador"}
 DEPENDENCIAS = ("fastapi", "uvicorn", "httpx", "certifi", "jinja2", "jsonschema", "openpyxl", "defusedxml",
                 "pydantic", "keyring", "python_multipart")
 
@@ -175,6 +177,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.diagnostico:
         return diagnostico(pasta)
     pasta.mkdir(parents=True, exist_ok=True)
+    instancia = Instancia(pasta)
+    try:
+        if not instancia.assumir(lambda: print("O programa já estava aberto. Encerrando o anterior (ele termina antes "
+                                               "o que estiver fazendo)...", flush=True)):
+            print("O programa anterior não encerrou. Feche a outra janela preta e abra de novo.")
+            return 1
+        return _servir(args, pasta, instancia)
+    finally:
+        instancia.soltar()
+
+
+def _servir(args: argparse.Namespace, pasta: Path, instancia: Instancia) -> int:
     porta = args.porta or porta_livre()
     if args.porta and _porta_em_uso(porta):
         print(f"A porta {porta} já está em uso. Feche o outro programa ou escolha outra com --porta.")
@@ -188,7 +202,11 @@ def main(argv: list[str] | None = None) -> int:
     print("Não compartilhe este endereço. Para encerrar, feche esta janela.", flush=True)
     if not args.sem_navegador:
         _agendar_navegador(url)
-    uvicorn.run(app, host=HOST, port=porta, log_level="warning")
+    servidor = uvicorn.Server(uvicorn.Config(app, host=HOST, port=porta, log_level="warning"))
+    # should_exit: para de aceitar pedidos novos e espera os que estão em andamento
+    instancia.vigiar(lambda: setattr(servidor, "should_exit", True))
+    with contextlib.suppress(KeyboardInterrupt):
+        servidor.run()
     return 0
 
 

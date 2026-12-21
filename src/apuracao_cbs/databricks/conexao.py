@@ -29,6 +29,7 @@ class ConexaoDatabricks(BaseModel):
     host: str
     warehouse_id: str
     origem: Origem | None = None
+    explorador: bool = False  # tela avançada, ligada só no computador de quem quiser
 
     @field_validator("host")
     @classmethod

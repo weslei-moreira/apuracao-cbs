@@ -25,7 +25,7 @@ def cnpj(ordem):
 
 
 SEDE, LOJA, SELS = cnpj(1), cnpj(2), cnpj(3)
-COLUNAS = ["nrDocumento", "Nome", "Tipo", "Status", "Matriz_Venda"]
+COLUNAS = ["nrDocumento", "Nome", "Tipo", "Status", "Matriz_Venda", "Codigo"]
 LINHAS = [
     [SEDE, "Associação Exemplo", "Associação / Missão (Campo)", "1", "1"],
     [LOJA, "Loja do sistema", "Entidade Lojas", "1", "0"],
@@ -40,6 +40,7 @@ class DatabricksFalso:
         self.pedidos, self.sqls, self.escopos = [], [], []
         self.resposta_sql = None
         self.linhas = LINHAS
+        self.regras = []  # (trecho do SQL, linhas devolvidas), antes das respostas padrão
 
     def __call__(self, req):
         self.pedidos.append(req)
@@ -56,7 +57,12 @@ class DatabricksFalso:
         corpo = json.loads(req.content)
         sql = corpo["statement"]
         self.sqls.append(corpo)
-        if "system.information_schema.catalogs" in sql:
+        dados = next((d for t, d in self.regras if t in sql), None)
+        if isinstance(dados, str):
+            return httpx.Response(200, json={"status": {"state": "FAILED", "error": {"message": dados}}})
+        if dados is not None:
+            pass
+        elif "system.information_schema.catalogs" in sql:
             dados = [["catalogo_a"], ["catalogo_b"]]
         elif "information_schema.tables" in sql:
             dados = [["esq", "entidade"], ["esq", "venda"]]
@@ -90,13 +96,13 @@ def conectar(c, **muda):
                                                "modo": "token", "segredo": TOKEN, **muda})
 
 
-def pedir(c, **muda):
+def pedir(c, follow_redirects=True, **muda):
     if muda.get("acao") == "importar" and "conferido" not in muda:
         conferencia = pedir(c, **{**muda, "acao": "conferir"}).text
         muda["conferido"] = unescape(re.search(r'name="conferido" value="([^"]*)"', conferencia)[1])
     return c.post("/importar/databricks", data={
         "catalogo": "catalogo_a", "tabela": "esq.entidade", "col_cnpj": "nrDocumento", "col_nome": "Nome",
-        "col_tipo": "Tipo", "col_situacao": "Status", "col_principal": "Matriz_Venda", **muda})
+        "col_tipo": "Tipo", "col_situacao": "Status", "col_principal": "Matriz_Venda", **muda}, follow_redirects=follow_redirects)
 
 
 def cadastro(tmp_path):
@@ -123,6 +129,18 @@ def test_id_e_secret_pedem_token_so_de_leitura(falso):
     assert c.catalogos() == ["catalogo_a", "catalogo_b"]
     c.testar()
     assert falso.escopos == ["sql:read:restricted-query"]  # um token só, reaproveitado
+
+
+def test_token_e_reaproveitado_entre_pedidos_e_renovado_ao_vencer(web, falso, monkeypatch):
+    c, *_ = web
+    conectar(c, modo="servico", client_id="sp-id", segredo="sp-secret")
+    for _ in range(3):
+        assert c.post("/databricks/testar").json()["ok"] is True
+    assert len(falso.escopos) == 1
+    import apuracao_cbs.databricks.cliente as modulo
+    agora = modulo.time.monotonic()
+    monkeypatch.setattr(modulo.time, "monotonic", lambda: agora + 7200)
+    assert c.post("/databricks/testar").json()["ok"] is True and len(falso.escopos) == 2
 
 
 @pytest.mark.parametrize("resposta,trecho", [
@@ -158,13 +176,15 @@ def test_montar_junta_repetidas_e_prefere_a_linha_principal():
 
 @pytest.mark.parametrize("textos,tipo", [
     (("Escola / Colégio",), "escola"), (("Entidade Igrejas",), "igreja"), (("Região Educação",), "escola"),
-    (("Associação / Missão (Campo)", "Loja X"), "outro"), (("", "NT Store Exemplo"), "loja"), (("qualquer",), None)])
+    (("Associação / Missão (Campo)", "Loja X"), "outro"), (("", "NT Store Exemplo"), "loja"), (("qualquer",), None),
+    (("ADRA Regional", "Núcleo Exemplo"), "assistencia"), (("Entidade Assistencia Social",), "assistencia"),
+    (("Creches, Lares e Asilos",), "assistencia"), (("Loja", "ADRA Exemplo"), "loja"), (("Quadra Exemplo",), None)])
 def test_sugerir_tipo(textos, tipo):
     assert sugerir_tipo(*textos) == tipo
 
 
 def test_sugerir_colunas_pelo_nome():
-    assert sugerir_colunas(COLUNAS) == {"cnpj": "nrDocumento", "nome": "Nome", "tipo": "Tipo", "situacao": "Status", "principal": "Matriz_Venda"}
+    assert sugerir_colunas(COLUNAS) == {"cnpj": "nrDocumento", "nome": "Nome", "tipo": "Tipo", "situacao": "Status", "principal": "Matriz_Venda", "codigo": "Codigo"}
 
 
 def test_separar_preserva_o_que_foi_editado_a_mao():
@@ -263,7 +283,7 @@ def test_conferir_nao_grava_e_importar_grava(web, falso):
     r = pedir(c, acao="importar")
     assert r.status_code == 200 and "3 incluído(s) e 0 atualizado(s)" in r.text
     assert {e["cnpj"] for e in cadastro(pasta).ler("estabelecimentos", RAIZ)} == {SEDE, LOJA, SELS}
-    assert "Última tabela usada" in c.get("/importar/databricks").text
+    assert "Tabela padrão" in c.get("/importar/databricks").text
     assert "0 incluído(s)" in pedir(c, acao="importar").text  # repetir não duplica
 
 
@@ -289,3 +309,16 @@ def test_token_recusado_mostra_mensagem(web):
     conectar(web[0], segredo="vencido")
     r = pedir(web[0])
     assert r.status_code == 502 and "vencido" not in r.text.replace("ter vencido", "") and "recusou" in r.text
+
+
+def test_assistencia_nao_vende_e_pode_ser_escolhida_no_cadastro(web, falso):
+    c, *_ = web
+    conectar(c)
+    falso.regras.append(("startswith", [[SEDE, "Núcleo Exemplo", "ADRA Regional", "1", "1", "20"]]))
+    pedir(c, acao="importar")
+    t = c.get("/estabelecimentos").text
+    assert '<option value="assistencia" selected>assistencia</option>' in t and '<option value="N" selected>N</option>' in t
+    r = c.post(f"/estabelecimentos/{SEDE}", data={"nome": "Núcleo Exemplo", "tipo": "assistencia", "vende": "N",
+                                                  "enquadramento_imunidade": "assistencia", "ativo": "S"})
+    assert r.status_code == 200 and "Cadastro atualizado." in r.text
+    assert r.text.count('<option value="assistencia" selected>') == 2

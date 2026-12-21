@@ -31,7 +31,7 @@ Para incluir CNPJs novos, importe a tabela <a href="/importar">estabelecimentos<
     <tr>
       <td>{{ e.cnpj }}</td>
       <td><input form="{{ f }}" name="nome" value="{{ e.nome }}" size="28" required></td>
-      <td><select form="{{ f }}" name="tipo">{% for t in ["loja","sels","igreja","escola","outro"] %}<option value="{{ t }}"{% if e.tipo == t %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></td>
+      <td><select form="{{ f }}" name="tipo">{% for t in ["loja","sels","igreja","escola","assistencia","outro"] %}<option value="{{ t }}"{% if e.tipo == t %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></td>
       <td><select form="{{ f }}" name="vende">{% for v in ["S","N"] %}<option value="{{ v }}"{% if e.vende == v %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></td>
       <td><select form="{{ f }}" name="enquadramento_imunidade"><option value="">(não informado)</option>{% for q in ["religiosa","educacao","assistencia","nenhum"] %}<option value="{{ q }}"{% if e.enquadramento_imunidade == q %} selected{% endif %}>{{ q }}</option>{% endfor %}</select></td>
       <td><select form="{{ f }}" name="ativo">{% for a in ["S","N"] %}<option value="{{ a }}"{% if e.ativo == a %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></td>

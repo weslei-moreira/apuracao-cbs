@@ -17,16 +17,19 @@ from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from apuracao_cbs.config.cofre import Cofre, CofreMemoria, Credenciais
+from apuracao_cbs.config.matrizes import Matrizes
 from apuracao_cbs.config.configuracao import (
     Ambiente,
     Configuracao,
     carregar_configuracao,
     salvar_configuracao,
 )
+from apuracao_cbs.dados.banco import Banco
 from apuracao_cbs.rfb.cliente import ClienteReceita
 from apuracao_cbs.web.conciliacao import registrar_conciliacao
 from apuracao_cbs.web.consultas import registrar_consultas
 from apuracao_cbs.web.darf import registrar_darf
+from apuracao_cbs.web.matrizes import registrar_matrizes
 from apuracao_cbs.web.databricks import contexto_da_conexao, registrar_databricks
 from apuracao_cbs.web.importar import registrar_importar
 from apuracao_cbs.web.simulador import registrar_simulador
@@ -48,6 +51,9 @@ MENSAGENS_OK = {
     "salva": "Configuração salva.",
     "databricks": "Conexão com o Databricks salva. Use “Testar o Databricks” para conferir.",
     "databricks-removida": "Conexão com o Databricks removida deste computador.",
+    "matriz": "Matriz salva.",
+    "matriz-inexistente": "Essa matriz já não estava na lista (talvez tenha sido removida em outra aba).",
+    "matriz-removida": "Matriz removida da lista. As entidades já importadas continuam no cadastro.",
 }
 
 
@@ -60,6 +66,7 @@ def criar_app(
     cofre_databricks: Cofre | None = None,
     transporte_databricks: httpx.BaseTransport | None = None,
 ) -> FastAPI:
+    matrizes = Matrizes(Banco(pasta_dados / "dados.db"))
     cofre_dbx = cofre_databricks if cofre_databricks is not None else CofreMemoria()
     app = FastAPI(title="Apuração CBS", docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -115,13 +122,16 @@ def criar_app(
             "erro": erro,
             "sucesso": sucesso,
             "csrf_token": app.state.csrf_token,
+            "matrizes": matrizes.listar(), "matriz_form": dados.get("matriz", {}),
             "dbx": {**contexto_da_conexao(pasta_dados, cofre_dbx), **dados.get("dbx", {})},
         }
         html = _ambiente_jinja.get_template("configuracao.html").render(**contexto)
         return HTMLResponse(html, status_code=status)
 
     @app.get("/", response_class=HTMLResponse)
-    def inicio(ok: str = ""):
+    def inicio(ok: str = "", antes: str = ""):
+        if ok == "matriz-atualizada" and antes.isascii() and antes.isdigit() and len(antes) == 8:
+            return pagina(sucesso=f"Matriz atualizada. A raiz anterior desse código era {antes}.")
         return pagina(sucesso=MENSAGENS_OK.get(ok))
 
     @app.post("/configuracao", response_class=HTMLResponse)
@@ -189,6 +199,7 @@ def criar_app(
         relogio or (lambda: datetime.now(timezone.utc)),
     )
     registrar_importar(app, pasta_dados, exigir_origem_e_token)
+    registrar_matrizes(app, matrizes, exigir_origem_e_token, pagina)
     registrar_databricks(app, pasta_dados, cofre_dbx, exigir_origem_e_token, pagina, transporte_databricks)
     registrar_conciliacao(app, pasta_dados, exigir_origem_e_token, relogio or (lambda: datetime.now(timezone.utc)))
     registrar_simulador(app, pasta_dados, exigir_origem_e_token)

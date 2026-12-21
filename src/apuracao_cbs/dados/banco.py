@@ -34,6 +34,11 @@ CREATE TABLE IF NOT EXISTS esgotadas (
     dia TEXT NOT NULL,
     PRIMARY KEY (api, ambiente, cnpj_base, dia)
 );
+CREATE TABLE IF NOT EXISTS matrizes (
+    cod_entidade TEXT PRIMARY KEY,
+    raiz TEXT NOT NULL UNIQUE,
+    acronimo TEXT NOT NULL
+);
 """
 
 

@@ -17,17 +17,20 @@
 <h2>Entidades do Databricks</h2>
 {% if erro %}<div class="erro" role="alert">{{ erro }}</div>{% endif %}
 {% if not raiz %}
-<div class="aviso">Informe o CNPJ base na página de <a href="/">Configuração</a> antes de importar.</div>
+<div class="aviso">Cadastre uma matriz, ou informe o CNPJ base, na página de <a href="/#matrizes">Configuração</a> antes de importar.</div>
 {% elif not conectado %}
 <div class="aviso">Informe a conexão e o seu token na página de <a href="/#databricks">Configuração</a>, na parte Databricks.</div>
 {% else %}
+{% if sucesso %}<div class="ok" role="status">{{ sucesso }}</div>{% endif %}
 
-{% if origem and not catalogo %}
-<div class="ok">Última tabela usada: <a href="/importar/databricks?catalogo={{ origem.catalogo | urlencode }}&amp;tabela={{ origem.tabela | urlencode }}">{{ origem.catalogo }}.{{ origem.tabela }}</a></div>
-{% endif %}
-
+{% if salvo %}
+<h3>1. Tabela de entidades</h3>
+<div class="ok">Tabela padrão: <strong>{{ catalogo }}.{{ tabela }}</strong> <small>(a última usada, guardada neste computador)</small>.
+  <a href="/importar/databricks?catalogo={{ catalogo | urlencode }}&amp;tabela={{ tabela | urlencode }}&amp;matriz={{ matriz | urlencode }}">Mudar a tabela ou as colunas</a></div>
+{% else %}
 <h3>1. Catálogo e tabela</h3>
 <form method="get" action="/importar/databricks">
+  <input type="hidden" name="matriz" value="{{ matriz }}">
   <label for="catalogo">Catálogo {% if not catalogos %}<small>(digite o nome ou clique em “Listar catálogos”)</small>{% endif %}</label>
   {% if catalogos %}
   <select id="catalogo" name="catalogo">{% for c in catalogos %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
@@ -44,14 +47,28 @@
   <button type="submit">Continuar</button>
   {% if not catalogos %}<button type="submit" name="listar" value="1" onclick="for (const c of ['catalogo', 'tabela']) { const e = document.getElementById(c); if (e) e.value = ''; }">Listar catálogos</button>{% endif %}
 </form>
+{% endif %}
 
-{% if colunas %}
-<h3>2. Colunas</h3>
+{% if colunas or salvo %}
+<h3>2. Matriz e colunas</h3>
 <form method="post" action="/importar/databricks">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="catalogo" value="{{ catalogo }}">
   <input type="hidden" name="tabela" value="{{ tabela }}">
   <input type="hidden" name="conferido" value="{{ assinatura }}">
+  {% if matrizes %}
+  <label for="matriz">Matriz a importar</label>
+  <select id="matriz" name="matriz">{% for m in matrizes %}<option value="{{ m.cod_entidade }}"{% if m.cod_entidade == matriz %} selected{% endif %}>{{ m.acronimo }} — raiz {{ m.raiz }} (cód. {{ m.cod_entidade }})</option>{% endfor %}</select>
+  {% else %}
+  <div class="aviso">Nenhuma matriz cadastrada: vale o CNPJ base da Configuração ({{ raiz }}). <a href="/#matrizes">Cadastrar matrizes</a></div>
+  {% endif %}
+  {% if salvo %}
+  <input type="hidden" name="salvo" value="1">
+  {% for campo in campos %}<input type="hidden" name="col_{{ campo.nome }}" value="{{ escolha.get(campo.nome, "") }}">{% endfor %}
+  {% if matrizes and not escolha.get("codigo") %}<div class="aviso">Sem a coluna de código da entidade: a matriz não será conferida. Para conferir, use “Mudar a tabela ou as colunas”.</div>{% endif %}
+  <p><small>Colunas usadas:
+  {% for campo in campos %}{% if escolha.get(campo.nome) %}{{ campo.rotulo }} = <strong>{{ escolha[campo.nome] }}</strong>{% if not loop.last %}; {% endif %}{% endif %}{% endfor %}</small></p>
+  {% else %}
   <div class="grade">
   {% for campo in campos %}
     <div><label for="col_{{ campo.nome }}">{{ campo.rotulo }} {% if campo.ajuda %}<small>({{ campo.ajuda }})</small>{% endif %}</label>
@@ -61,12 +78,14 @@
     </select></div>
   {% endfor %}
   </div>
+  {% endif %}
   <label><input type="checkbox" name="atualizar" value="sim"{% if atualizar %} checked{% endif %}> Atualizar também o nome e a situação dos CNPJs já cadastrados</label>
-  <small>Só entram os CNPJs da raiz {{ raiz }}. Tipo, “vende” e enquadramento de quem já está no cadastro nunca mudam aqui.</small>
+  <small>Só entram os CNPJs da raiz da matriz escolhida. Tipo, “vende” e enquadramento de quem já está no cadastro nunca mudam aqui.</small>
   <button type="submit" name="acao" value="conferir">Conferir</button>
   {% if previa and (previa.novas or previa.mudadas) %}<button type="submit" name="acao" value="importar">Importar</button>{% endif %}
 </form>
 {% endif %}
+{% if aviso_matriz %}<div class="erro" role="alert">{{ aviso_matriz }}</div>{% endif %}
 
 {% if previa and previa.leitura.entidades %}
 <h3>3. Conferência</h3>

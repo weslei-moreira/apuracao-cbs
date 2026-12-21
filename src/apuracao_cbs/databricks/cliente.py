@@ -1,10 +1,13 @@
 """Consultas somente leitura ao Databricks (SQL Statement Execution API).
 
 O programa só monta SELECT. Nomes de catálogo, tabela e coluna vão entre crases; valores, como parâmetro.
+A exceção é o SQL digitado no explorador, que passa antes por `explorador.so_leitura`.
 """
 
 from __future__ import annotations
 
+import threading
+import time
 from dataclasses import dataclass
 
 import httpx
@@ -43,6 +46,8 @@ class ClienteDatabricks:
         self._cred = credenciais
         self._transporte = transporte
         self._token: str | None = None
+        self._vence_em = 0.0
+        self._trava = threading.Lock()  # o explorador consulta em paralelo
 
     def _enviar(self, caminho: str, **opcoes) -> dict:
         try:
@@ -76,17 +81,32 @@ class ClienteDatabricks:
     def _obter_token(self) -> str:
         if usa_token_pessoal(self._cred):
             return self._cred.client_secret
-        if self._token is None:
+        with self._trava:
+            return self._token_do_servico()
+
+    def _token_do_servico(self) -> str:
+        if self._token is None or time.monotonic() >= self._vence_em:
             corpo = self._enviar(
                 "/oidc/v1/token", data={"grant_type": "client_credentials", "scope": ESCOPO},
                 auth=httpx.BasicAuth(self._cred.client_id, self._cred.client_secret))
             token = corpo.get("access_token")
             if not isinstance(token, str) or not token:
                 raise ErroDatabricks("O Databricks devolveu uma resposta inesperada.")
-            self._token = token
+            validade = corpo.get("expires_in")
+            validade = validade if isinstance(validade, (int, float)) and validade > 0 else 3600
+            self._token, self._vence_em = token, time.monotonic() + max(validade - 120, 30)
         return self._token
 
     def consultar(self, sql: str, parametros: dict[str, str] | None = None) -> list[list[str | None]]:
+        return self._executar(sql, parametros)[1]
+
+    def consultar_com_colunas(self, sql: str) -> tuple[list[tuple[str, str]], list[list[str | None]]]:
+        """Também devolve (nome, tipo) de cada coluna, para quando o programa não sabe o que o SELECT traz."""
+        manifesto, linhas = self._executar(sql, None)
+        colunas = (manifesto.get("schema") or {}).get("columns") or []
+        return [(str(c.get("name") or ""), str(c.get("type_name") or "")) for c in colunas], linhas
+
+    def _executar(self, sql: str, parametros: dict[str, str] | None) -> tuple[dict, list[list[str | None]]]:
         corpo = self._enviar(
             "/api/2.0/sql/statements",
             headers={"Authorization": f"Bearer {self._obter_token()}"},
@@ -98,15 +118,16 @@ class ClienteDatabricks:
             })
         situacao = corpo.get("status") or {}
         if situacao.get("state") == "CANCELED":
-            raise ErroDatabricks("O SQL warehouse não respondeu em 50 segundos. Ele pode estar ligando: "
-                                 "espere um ou dois minutos e tente de novo.")
+            raise ErroDatabricks("A consulta passou de 50 segundos. O SQL warehouse pode estar ligando (espere um ou dois "
+                                 "minutos e tente de novo) ou a tabela é pesada demais para essa consulta.")
         if situacao.get("state") != "SUCCEEDED":
-            detalhe = str((situacao.get("error") or {}).get("message") or "")[:300]
+            detalhe = str((situacao.get("error") or {}).get("message") or "")[:600]
             raise ErroDatabricks(f"O Databricks não concluiu a consulta. {detalhe}".strip())
         resultado = corpo.get("result") or {}
-        if (corpo.get("manifest") or {}).get("truncated") or resultado.get("next_chunk_internal_link"):
-            raise ErroDatabricks("O resultado é grande demais. Escolha uma tabela mais específica.")
-        return resultado.get("data_array") or []
+        manifesto = corpo.get("manifest") or {}
+        if manifesto.get("truncated") or resultado.get("next_chunk_internal_link"):
+            raise ErroDatabricks("O resultado é grande demais. Escolha uma tabela mais específica ou menos colunas.")
+        return manifesto, resultado.get("data_array") or []
 
     # ---- o que existe para escolher ------------------------------------------------------
     def testar(self) -> None:

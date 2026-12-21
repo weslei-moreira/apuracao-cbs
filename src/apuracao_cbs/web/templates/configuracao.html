@@ -29,6 +29,10 @@
 
   <label for="cnpj_base">CNPJ base (8 dígitos)</label>
   <input id="cnpj_base" name="cnpj_base" inputmode="numeric" maxlength="8" value="{{ cnpj_base }}" required>
+  {% if matrizes %}
+  <label for="usar_matriz">Ou escolha uma matriz cadastrada <small>(só preenche o campo acima)</small></label>
+  <select id="usar_matriz"><option value="">(escolher)</option>{% for m in matrizes %}<option value="{{ m.raiz }}">{{ m.acronimo }} — {{ m.raiz }}</option>{% endfor %}</select>
+  {% endif %}
 
   <label for="client_id">ID da credencial (client_id)</label>
   <input id="client_id" name="client_id" autocomplete="off" value="{{ client_id }}" required>
@@ -47,6 +51,27 @@ ou em consumo.tributos.gov.br. Limites da Receita: 2 tokens por hora e 4 consult
 
 <button type="button" id="testar">Testar conexão</button>
 <p id="resultado" role="status"></p>
+
+<h2 id="matrizes">Matrizes <small>(raízes de CNPJ do grupo)</small></h2>
+<p><small>Cada matriz é uma raiz de CNPJ com o código dela na base de entidades. A importação do Databricks usa esta lista: escolha a matriz e só entram os CNPJs dela. Para mudar uma matriz, salve de novo com o mesmo código.</small></p>
+<table>
+  <thead><tr><th>Cód. entidade</th><th>Raiz do CNPJ</th><th>Acrônimo</th><th></th></tr></thead>
+  <tbody>
+  {% for m in matrizes %}
+    <tr><td>{{ m.cod_entidade }}</td><td>{{ m.raiz }}</td><td>{{ m.acronimo }}</td>
+        <td><form method="post" action="/matrizes/remover"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="cod_entidade" value="{{ m.cod_entidade }}"><button type="submit">Remover</button></form></td></tr>
+  {% else %}<tr><td colspan="4">Nenhuma matriz cadastrada.</td></tr>{% endfor %}
+  </tbody>
+</table>
+<form method="post" action="/matrizes">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="grade">
+    <div><label for="mz_cod">Cód. entidade</label><input id="mz_cod" name="cod_entidade" type="text" maxlength="20" value="{{ matriz_form.cod_entidade }}" required></div>
+    <div><label for="mz_raiz">Raiz do CNPJ <small>(8 dígitos)</small></label><input id="mz_raiz" name="raiz" type="text" inputmode="numeric" maxlength="12" value="{{ matriz_form.raiz }}" required></div>
+    <div><label for="mz_sigla">Acrônimo</label><input id="mz_sigla" name="acronimo" type="text" maxlength="30" value="{{ matriz_form.acronimo }}" required></div>
+  </div>
+  <button type="submit">Salvar matriz</button>
+</form>
 
 <h2 id="databricks">Databricks <small>(opcional)</small></h2>
 <p><small>Serve para trazer o cadastro de entidades sem planilha. Cada pessoa usa a própria credencial e só vê os catálogos a que tem acesso.</small></p>
@@ -81,11 +106,24 @@ ou em consumo.tributos.gov.br. Limites da Receita: 2 tokens por hora e 4 consult
   <button type="button" id="testar_dbx">Testar o Databricks</button>
   <form method="post" action="/databricks/remover"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Remover a conexão</button></form>
   <a href="/importar/databricks">Importar entidades</a>
+  {% if dbx.explorador %}<a href="/explorador">Explorar catálogos e tabelas</a>{% endif %}
 </div>
 <p id="resultado_dbx" role="status"></p>
+<details>
+  <summary>Opções avançadas</summary>
+  <form method="post" action="/databricks/explorador">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label><input type="checkbox" name="ligar" value="sim"{% if dbx.explorador %} checked{% endif %}> Mostrar o explorador de catálogos e tabelas neste computador</label>
+    <small>Vem desligado. Só mostra o que a credencial salva aqui já pode ler.</small>
+    <button type="submit">Aplicar</button>
+  </form>
+</details>
 {% endif %}
 
 <script>
+document.getElementById("usar_matriz")?.addEventListener("change", (e) => {
+  if (e.target.value) document.getElementById("cnpj_base").value = e.target.value;
+});
 const modoDbx = document.getElementById("dbx_modo");
 function ajustarModo() {
   const servico = modoDbx.value === "servico";
@@ -118,6 +156,7 @@ document.getElementById("testar").addEventListener("click", async () => {
   }
 });
 </script>
+{% if erro and matriz_form %}<script>document.getElementById("matrizes").scrollIntoView();</script>{% endif %}
 </main>
 </body>
 </html>
