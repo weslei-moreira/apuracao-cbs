@@ -21,7 +21,7 @@
 <div class="aviso">Configure a conexão na página de <a href="/">Configuração</a> antes de usar o cadastro.</div>
 {% else %}
 <div class="aviso">“Vende = S” marca o CNPJ como <strong>com atividade comercial</strong> (vendas habituais); “N” marca como sem atividade comercial.
-Para incluir CNPJs novos, importe a tabela <a href="/importar">estabelecimentos</a>. Reimportar um CNPJ substitui o que foi editado aqui.</div>
+Para incluir CNPJs novos, importe a tabela <a href="/importar">estabelecimentos</a> ou traga <a href="/importar/databricks">do Databricks</a>. Reimportar um CNPJ substitui o que foi editado aqui.</div>
 <p>Com atividade comercial: {{ com_comercio }} · Sem atividade comercial: {{ sem_comercio }}</p>
 <table>
   <thead><tr><th>CNPJ</th><th>Nome</th><th>Tipo</th><th>Vende</th><th>Enquadramento de imunidade</th><th>Ativo</th><th></th></tr></thead>

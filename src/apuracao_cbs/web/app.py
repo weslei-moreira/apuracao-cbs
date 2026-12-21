@@ -9,13 +9,14 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
 
+import httpx
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from apuracao_cbs.config.cofre import Cofre, Credenciais
+from apuracao_cbs.config.cofre import Cofre, CofreMemoria, Credenciais
 from apuracao_cbs.config.configuracao import (
     Ambiente,
     Configuracao,
@@ -26,6 +27,7 @@ from apuracao_cbs.rfb.cliente import ClienteReceita
 from apuracao_cbs.web.conciliacao import registrar_conciliacao
 from apuracao_cbs.web.consultas import registrar_consultas
 from apuracao_cbs.web.darf import registrar_darf
+from apuracao_cbs.web.databricks import contexto_da_conexao, registrar_databricks
 from apuracao_cbs.web.importar import registrar_importar
 from apuracao_cbs.web.simulador import registrar_simulador
 from apuracao_cbs.rfb.erros import (
@@ -42,6 +44,12 @@ _ambiente_jinja = Environment(
     autoescape=select_autoescape(["html"]),
 )
 
+MENSAGENS_OK = {
+    "salva": "Configuração salva.",
+    "databricks": "Conexão com o Databricks salva. Use “Testar o Databricks” para conferir.",
+    "databricks-removida": "Conexão com o Databricks removida deste computador.",
+}
+
 
 def criar_app(
     pasta_dados: Path,
@@ -49,7 +57,10 @@ def criar_app(
     fabrica_cliente: FabricaCliente,
     relogio: Callable[[], datetime] | None = None,
     chave_acesso: str | None = None,
+    cofre_databricks: Cofre | None = None,
+    transporte_databricks: httpx.BaseTransport | None = None,
 ) -> FastAPI:
+    cofre_dbx = cofre_databricks if cofre_databricks is not None else CofreMemoria()
     app = FastAPI(title="Apuração CBS", docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.state.csrf_token = secrets.token_urlsafe(32)
@@ -104,13 +115,14 @@ def criar_app(
             "erro": erro,
             "sucesso": sucesso,
             "csrf_token": app.state.csrf_token,
+            "dbx": {**contexto_da_conexao(pasta_dados, cofre_dbx), **dados.get("dbx", {})},
         }
         html = _ambiente_jinja.get_template("configuracao.html").render(**contexto)
         return HTMLResponse(html, status_code=status)
 
     @app.get("/", response_class=HTMLResponse)
     def inicio(ok: str = ""):
-        return pagina(sucesso="Configuração salva." if ok == "salva" else None)
+        return pagina(sucesso=MENSAGENS_OK.get(ok))
 
     @app.post("/configuracao", response_class=HTMLResponse)
     def configurar(
@@ -177,6 +189,7 @@ def criar_app(
         relogio or (lambda: datetime.now(timezone.utc)),
     )
     registrar_importar(app, pasta_dados, exigir_origem_e_token)
+    registrar_databricks(app, pasta_dados, cofre_dbx, exigir_origem_e_token, pagina, transporte_databricks)
     registrar_conciliacao(app, pasta_dados, exigir_origem_e_token, relogio or (lambda: datetime.now(timezone.utc)))
     registrar_simulador(app, pasta_dados, exigir_origem_e_token)
     return app

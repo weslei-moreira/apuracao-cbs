@@ -8,7 +8,7 @@ Programa local, para Windows, que ajuda entidades a acompanhar a **apuração as
 |---|---|
 | Consulta a API da Receita (débitos, créditos, pagamentos, recolhimentos) | Não cobre o **IBS** (a API é só de CBS) |
 | Gera o DARF do PCONT (como contribuinte) e do RAD (como adquirente) | **Não paga** nada: o pagamento é feito por você |
-| Importa a contabilidade por arquivo (CSV ou planilha) | Não lê o ACSnet nem outros sistemas direto |
+| Importa a contabilidade por arquivo (CSV ou planilha) e o cadastro de entidades pelo Databricks | Não lê o ACSnet nem outros sistemas direto |
 | Concilia Receita x contabilidade por mês e por filial | Não substitui a apuração oficial |
 | Simula os cenários A, A2, B e B2 | Não decide a tese tributária: você define os parâmetros com o jurídico |
 
@@ -32,6 +32,7 @@ A janela preta mostra um endereço com uma **chave desta execução**. Só o nav
 
 1. **Configuração.** Escolha o ambiente — comece pela **Produção restrita (testes)** —, informe o CNPJ base, o ID e o Secret e clique em **Salvar** e em **Testar conexão**. A mensagem diz se a Receita aceitou o Secret no cabeçalho ou no corpo da requisição. O Secret fica no Cofre de Credenciais do Windows e nunca é mostrado de volta.
 2. **Importar.** Baixe o modelo e o exemplo de cada tabela, exporte os dados da sua contabilidade nesse formato e envie. Enquanto houver erro, nada é gravado. Reimportar um mês já importado pede confirmação ("Substituir").
+   - **Entidades pelo Databricks (opcional).** Em **Configuração**, na parte Databricks, informe o endereço do workspace, o SQL warehouse e o **seu token pessoal** (ou ID e Secret) e teste. Depois, em **Importar › direto do Databricks**, escolha o catálogo, a tabela e as colunas, clique em **Conferir** e em **Importar**. O programa junta as linhas repetidas do mesmo CNPJ e sugere tipo e "vende". CNPJ já cadastrado só muda se você marcar a opção, e mesmo assim só no nome e na situação.
 3. **Estabelecimentos.** Marque quais CNPJs **vendem** (com atividade comercial) e quais não vendem, e o enquadramento de imunidade de cada um.
 4. **Consultas.** Abra as consultas na Receita. Cada consulta gasta uma da cota do dia; o programa pede confirmação.
 5. **Conciliação.** Compare o que a Receita apurou com o que a contabilidade lançou.
@@ -50,7 +51,7 @@ A janela preta mostra um endereço com uma **chave desta execução**. Só o nav
 
 - Dados e arquivos baixados: `%LOCALAPPDATA%\apuracao-cbs` (cole isso na barra do Explorador de Arquivos).
 - Para fazer **cópia de segurança**, copie essa pasta com o programa fechado.
-- Nada sai do computador, a não ser as chamadas à Receita. O servidor local só responde neste computador e só a quem tem a chave da execução (o navegador que o programa abriu). Não coloque a pasta de dados em rede nem no OneDrive: isso arrisca corromper o banco e tira os dados do computador.
+- Nada sai do computador, a não ser as chamadas à Receita e, se você configurar, as consultas ao Databricks (que recebe só o CNPJ base e os nomes de catálogo, tabela e coluna). O servidor local só responde neste computador e só a quem tem a chave da execução (o navegador que o programa abriu). Não coloque a pasta de dados em rede nem no OneDrive: isso arrisca corromper o banco e tira os dados do computador.
 
 ## Se algo não funcionar
 

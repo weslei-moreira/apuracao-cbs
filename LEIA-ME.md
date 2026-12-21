@@ -42,7 +42,7 @@ Testes automáticos (não usam a rede nem credencial real):
 
 ## Importar a contabilidade
 
-O programa só lê arquivos. Exporte da sua contabilidade para os formatos de `modelos-importacao/` (CSV com `;` ou uma planilha `.xlsx` com uma aba por tabela) e envie na página **Importar**:
+O cadastro de `estabelecimentos` pode vir direto do **Databricks** (ver abaixo). As demais tabelas vêm de arquivo: exporte da sua contabilidade para os formatos de `modelos-importacao/` (CSV com `;` ou uma planilha `.xlsx` com uma aba por tabela) e envie na página **Importar**:
 
 | Tabela | Para quê |
 |---|---|
@@ -52,6 +52,10 @@ O programa só lê arquivos. Exporte da sua contabilidade para os formatos de `m
 | `lancamentos_cbs` | Débitos, créditos, pagamentos e estornos de CBS na contabilidade |
 
 Cada tabela tem modelo em branco e exemplo fictício (os CNPJs dos exemplos são inventados, mas têm dígitos verificadores válidos, porque o importador os confere). Enquanto houver erro, nada é gravado; reimportar um mês já importado pede confirmação.
+
+### Entidades pelo Databricks (opcional)
+
+Em **Configuração**, informe o endereço do workspace, o SQL warehouse e a credencial de quem usa: **token pessoal** ou **ID + Secret** de um service principal. O token ou o Secret fica no Cofre do Windows; endereço e warehouse ficam em `databricks.json`, na pasta de dados. Em **Importar › direto do Databricks**, escolha catálogo, tabela e colunas, confira a prévia e importe. O programa só monta `SELECT` e só grava os CNPJs da raiz configurada.
 
 ## Gerar o pacote `.exe` (para distribuir)
 

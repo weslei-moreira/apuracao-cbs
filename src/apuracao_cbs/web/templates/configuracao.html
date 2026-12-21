@@ -48,7 +48,62 @@ ou em consumo.tributos.gov.br. Limites da Receita: 2 tokens por hora e 4 consult
 <button type="button" id="testar">Testar conexão</button>
 <p id="resultado" role="status"></p>
 
+<h2 id="databricks">Databricks <small>(opcional)</small></h2>
+<p><small>Serve para trazer o cadastro de entidades sem planilha. Cada pessoa usa a própria credencial e só vê os catálogos a que tem acesso.</small></p>
+<form method="post" action="/databricks/conexao">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="dbx_host">Endereço do workspace</label>
+  <input id="dbx_host" name="host" type="text" placeholder="https://adb-123.4.azuredatabricks.net" value="{{ dbx.host }}" required>
+
+  <label for="dbx_warehouse">SQL warehouse <small>(ID ou HTTP path; em SQL Warehouses, aba de detalhes de conexão)</small></label>
+  <input id="dbx_warehouse" name="warehouse_id" type="text" placeholder="/sql/1.0/warehouses/..." value="{{ dbx.warehouse_id }}" required>
+
+  <label for="dbx_modo">Como entrar</label>
+  <select id="dbx_modo" name="modo">
+    <option value="token" {% if dbx.modo == "token" %}selected{% endif %}>Meu token pessoal</option>
+    <option value="servico" {% if dbx.modo == "servico" %}selected{% endif %}>ID e Secret (service principal)</option>
+  </select>
+
+  <div id="dbx_bloco_id">
+    <label for="dbx_client_id">ID (client_id)</label>
+    <input id="dbx_client_id" name="client_id" type="text" autocomplete="off" value="{{ dbx.client_id }}">
+  </div>
+
+  <label for="dbx_segredo" id="dbx_rotulo">Token ou Secret</label>
+  <input id="dbx_segredo" name="segredo" type="password" autocomplete="off"
+         placeholder="{% if dbx.salva %}•••••• (deixe em branco para manter){% endif %}">
+  <small>{% if dbx.salva %}Credencial do Databricks salva no Cofre do Windows.{% else %}Nenhuma credencial do Databricks salva.{% endif %}
+  Ela nunca é exibida de volta, e o programa só faz consultas de leitura.</small>
+  <button type="submit">Salvar o Databricks</button>
+</form>
+{% if dbx.salva %}
+<div class="barra">
+  <button type="button" id="testar_dbx">Testar o Databricks</button>
+  <form method="post" action="/databricks/remover"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Remover a conexão</button></form>
+  <a href="/importar/databricks">Importar entidades</a>
+</div>
+<p id="resultado_dbx" role="status"></p>
+{% endif %}
+
 <script>
+const modoDbx = document.getElementById("dbx_modo");
+function ajustarModo() {
+  const servico = modoDbx.value === "servico";
+  document.getElementById("dbx_bloco_id").hidden = !servico;
+  document.getElementById("dbx_rotulo").textContent = servico ? "Secret (client_secret)" : "Token pessoal";
+}
+modoDbx.addEventListener("change", ajustarModo);
+ajustarModo();
+document.getElementById("testar_dbx")?.addEventListener("click", async () => {
+  const alvo = document.getElementById("resultado_dbx");
+  alvo.textContent = "Testando… (se o warehouse estiver desligado, pode levar até um minuto)";
+  try {
+    const r = await fetch("/databricks/testar", { method: "POST", headers: { "X-CSRF-Token": "{{ csrf_token }}" } });
+    alvo.textContent = (await r.json()).mensagem;
+  } catch (e) {
+    alvo.textContent = "Não foi possível testar a conexão.";
+  }
+});
 document.getElementById("testar").addEventListener("click", async () => {
   const alvo = document.getElementById("resultado");
   alvo.textContent = "Testando…";

@@ -79,7 +79,11 @@ def registrar_conciliacao(app: FastAPI, pasta_dados: Path, exigir_csrf: Callable
         return HTMLResponse(_jinja.get_template("estabelecimentos.html").render(**contexto), status_code=status)
 
     @app.get("/estabelecimentos", response_class=HTMLResponse)
-    def ver_cadastro(salvo: str = ""):
+    def ver_cadastro(salvo: str = "", novas: str = "", atualizadas: str = ""):
+        if all(n.isascii() and n.isdigit() for n in (novas, atualizadas)):  # veio da importação do Databricks
+            return pagina_cadastro(sucesso=(
+                f"Do Databricks: {int(novas)} incluído(s) e {int(atualizadas)} atualizado(s). "
+                "Confira tipo, “vende” e o enquadramento de imunidade."))
         return pagina_cadastro(sucesso="Cadastro atualizado." if salvo == "1" else None)
 
     @app.post("/estabelecimentos/{cnpj}", response_class=HTMLResponse)

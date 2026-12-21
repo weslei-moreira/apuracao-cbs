@@ -35,13 +35,16 @@ class CofreMemoria:
 
 
 class CofreWindows:
-    """Usa o Cofre de Credenciais do Windows pela biblioteca keyring."""
+    """Usa o Cofre de Credenciais do Windows pela biblioteca keyring. Cada serviço guarda a sua credencial."""
+
+    def __init__(self, servico: str = SERVICO) -> None:
+        self._servico = servico
 
     def ler(self) -> Credenciais | None:
         import keyring
 
-        cid = keyring.get_password(SERVICO, "client_id")
-        segredo = keyring.get_password(SERVICO, "client_secret")
+        cid = keyring.get_password(self._servico, "client_id")
+        segredo = keyring.get_password(self._servico, "client_secret")
         if cid is None or segredo is None:
             return None
         return Credenciais(cid, segredo)
@@ -49,14 +52,14 @@ class CofreWindows:
     def gravar(self, credenciais: Credenciais) -> None:
         import keyring
 
-        keyring.set_password(SERVICO, "client_id", credenciais.client_id)
-        keyring.set_password(SERVICO, "client_secret", credenciais.client_secret)
+        keyring.set_password(self._servico, "client_id", credenciais.client_id)
+        keyring.set_password(self._servico, "client_secret", credenciais.client_secret)
 
     def apagar(self) -> None:
         import keyring
 
         for chave in ("client_id", "client_secret"):
             try:
-                keyring.delete_password(SERVICO, chave)
+                keyring.delete_password(self._servico, chave)
             except keyring.errors.PasswordDeleteError:
                 pass

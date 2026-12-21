@@ -20,6 +20,7 @@ import uvicorn
 from apuracao_cbs import __version__
 from apuracao_cbs.config.cofre import CofreWindows, Credenciais
 from apuracao_cbs.config.configuracao import Configuracao
+from apuracao_cbs.databricks.conexao import SERVICO_COFRE
 from apuracao_cbs.rfb.cliente import ClienteReceita
 from apuracao_cbs.rfb.schemas import carregar_schema
 from apuracao_cbs.rfb.token import GerenteToken
@@ -67,7 +68,7 @@ def _porta_em_uso(porta: int) -> bool:
 
 
 TELAS_OBRIGATORIAS = {"configuracao", "consultas", "darf", "darf_detalhe", "importar",
-                      "estabelecimentos", "conciliacao", "simulador"}
+                      "estabelecimentos", "conciliacao", "simulador", "databricks"}
 DEPENDENCIAS = ("fastapi", "uvicorn", "httpx", "certifi", "jinja2", "jsonschema", "openpyxl", "defusedxml",
                 "pydantic", "keyring", "python_multipart")
 
@@ -132,7 +133,7 @@ def diagnostico(pasta: Path) -> int:
         with tempfile.TemporaryDirectory() as temporaria:
             cliente = TestClient(criar_app(Path(temporaria), CofreMemoria(), lambda c, k: None),
                                  base_url=f"http://{HOST}:8765")
-            for rota in ("/", "/simulador", "/importar/exemplo/contabilidade.xlsx"):
+            for rota in ("/", "/simulador", "/importar/databricks", "/importar/exemplo/contabilidade.xlsx"):
                 resposta = cliente.get(rota)
                 if resposta.status_code != 200:
                     raise RuntimeError(f"{rota} respondeu {resposta.status_code}")
@@ -180,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     chave = secrets.token_urlsafe(24)  # só quem recebe esta chave (o navegador aberto aqui) usa a tela
     url = f"http://{HOST}:{porta}/?chave={chave}"
-    app = criar_app(pasta, CofreWindows(), fabrica, chave_acesso=chave)
+    app = criar_app(pasta, CofreWindows(), fabrica, chave_acesso=chave, cofre_databricks=CofreWindows(SERVICO_COFRE))
     print(f"Apuração CBS {__version__} rodando. Se o navegador não abrir, use este endereço:", flush=True)
     print(f"  {url}", flush=True)
     print(f"Dados em: {pasta}", flush=True)

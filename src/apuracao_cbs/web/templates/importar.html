@@ -32,7 +32,7 @@
 {% if not configurado %}
 <div class="aviso">Configure a conexão (ambiente, CNPJ base e credencial) na página de <a href="/">Configuração</a> antes de importar.</div>
 {% else %}
-<div class="aviso">O programa só lê arquivos: exporte da sua contabilidade para os formatos abaixo. Dízimos e ofertas não entram (não são operação).
+<div class="aviso">Exporte da sua contabilidade para os formatos abaixo. O cadastro de estabelecimentos também pode vir <a href="/importar/databricks">direto do Databricks</a>. Dízimos e ofertas não entram (não são operação).
 Enquanto houver erro, <strong>nada é gravado</strong>.</div>
 
 <form method="post" action="/importar" enctype="multipart/form-data" onsubmit="this.querySelector('button[value=importar]').disabled = true;">

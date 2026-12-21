@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Apuração CBS — Entidades do Databricks</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+{% include "_estilo.css" %}
+</style>
+</head>
+<body>
+<header class="topo"><div class="topo-int">
+  <div><div class="selo">Reforma Tributária • CBS • uso interno</div><h1>Apuração CBS</h1></div>
+  <nav><a href="/">Configuração</a><a href="/consultas">Consultas</a><a href="/darf">DARF</a><a href="/importar">Importar</a><a href="/estabelecimentos">Estabelecimentos</a><a href="/conciliacao">Conciliação</a><a href="/simulador">Simulador</a></nav>
+</div></header>
+<main class="medio">
+<h2>Entidades do Databricks</h2>
+{% if erro %}<div class="erro" role="alert">{{ erro }}</div>{% endif %}
+{% if not raiz %}
+<div class="aviso">Informe o CNPJ base na página de <a href="/">Configuração</a> antes de importar.</div>
+{% elif not conectado %}
+<div class="aviso">Informe a conexão e o seu token na página de <a href="/#databricks">Configuração</a>, na parte Databricks.</div>
+{% else %}
+
+{% if origem and not catalogo %}
+<div class="ok">Última tabela usada: <a href="/importar/databricks?catalogo={{ origem.catalogo | urlencode }}&amp;tabela={{ origem.tabela | urlencode }}">{{ origem.catalogo }}.{{ origem.tabela }}</a></div>
+{% endif %}
+
+<h3>1. Catálogo e tabela</h3>
+<form method="get" action="/importar/databricks">
+  <label for="catalogo">Catálogo {% if not catalogos %}<small>(digite o nome ou clique em “Listar catálogos”)</small>{% endif %}</label>
+  {% if catalogos %}
+  <select id="catalogo" name="catalogo">{% for c in catalogos %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
+  {% else %}
+  <input id="catalogo" name="catalogo" type="text" value="{{ catalogo }}">
+  {% endif %}
+  {% if tabelas %}
+  <label for="tabela">Tabela <small>({{ tabelas | length }} no catálogo)</small></label>
+  <select id="tabela" name="tabela">{% for t in tabelas %}<option value="{{ t.completa }}"{% if t.nome | lower in ("entidade", "entidades") %} selected{% endif %}>{{ t.completa }}</option>{% endfor %}</select>
+  {% elif tabela %}
+  <label for="tabela">Tabela <small>(esquema.tabela; apague para listar de novo)</small></label>
+  <input id="tabela" name="tabela" type="text" value="{{ tabela }}">
+  {% endif %}
+  <button type="submit">Continuar</button>
+  {% if not catalogos %}<button type="submit" name="listar" value="1" onclick="for (const c of ['catalogo', 'tabela']) { const e = document.getElementById(c); if (e) e.value = ''; }">Listar catálogos</button>{% endif %}
+</form>
+
+{% if colunas %}
+<h3>2. Colunas</h3>
+<form method="post" action="/importar/databricks">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="catalogo" value="{{ catalogo }}">
+  <input type="hidden" name="tabela" value="{{ tabela }}">
+  <input type="hidden" name="conferido" value="{{ assinatura }}">
+  <div class="grade">
+  {% for campo in campos %}
+    <div><label for="col_{{ campo.nome }}">{{ campo.rotulo }} {% if campo.ajuda %}<small>({{ campo.ajuda }})</small>{% endif %}</label>
+    <select id="col_{{ campo.nome }}" name="col_{{ campo.nome }}"{% if campo.obrigatorio %} required{% endif %}>
+      <option value="">{% if campo.obrigatorio %}Escolha{% else %}(não usar){% endif %}</option>
+      {% for c in colunas %}<option value="{{ c }}"{% if escolha.get(campo.nome) == c %} selected{% endif %}>{{ c }}</option>{% endfor %}
+    </select></div>
+  {% endfor %}
+  </div>
+  <label><input type="checkbox" name="atualizar" value="sim"{% if atualizar %} checked{% endif %}> Atualizar também o nome e a situação dos CNPJs já cadastrados</label>
+  <small>Só entram os CNPJs da raiz {{ raiz }}. Tipo, “vende” e enquadramento de quem já está no cadastro nunca mudam aqui.</small>
+  <button type="submit" name="acao" value="conferir">Conferir</button>
+  {% if previa and (previa.novas or previa.mudadas) %}<button type="submit" name="acao" value="importar">Importar</button>{% endif %}
+</form>
+{% endif %}
+
+{% if previa and previa.leitura.entidades %}
+<h3>3. Conferência</h3>
+<div class="aviso">{{ previa.leitura.linhas }} linha(s) lida(s), {{ previa.leitura.entidades | length }} CNPJ(s):
+<strong>{{ previa.novas | length }} novo(s)</strong> e {{ previa.mudadas | length }} a atualizar. <strong>Nada foi gravado ainda.</strong>
+Tipo e “vende” são sugestões pelo texto da tabela: corrija depois em Estabelecimentos. O enquadramento de imunidade fica em branco para você decidir.
+{% if previa.leitura.cnpjs_invalidos %}<br>Ignorados por CNPJ inválido: {{ previa.leitura.cnpjs_invalidos[:20] | join(", ") }}{% if previa.leitura.cnpjs_invalidos | length > 20 %} e outros{% endif %}.{% endif %}</div>
+{% if previa.novas or previa.mudadas %}
+<table>
+  <thead><tr><th>CNPJ</th><th>Nome</th><th>Tipo</th><th>Vende</th><th>Ativo</th><th></th></tr></thead>
+  <tbody>
+  {% for e in previa.novas %}<tr><td>{{ e.cnpj }}</td><td>{{ e.nome }}</td><td>{{ e.tipo }}</td><td>{{ e.vende }}</td><td>{{ e.ativo }}</td><td>novo</td></tr>{% endfor %}
+  {% for e in previa.mudadas %}<tr><td>{{ e.cnpj }}</td><td>{{ e.nome }}</td><td>{{ e.tipo }}</td><td>{{ e.vende }}</td><td>{{ e.ativo }}</td><td>atualizar<br><small>antes: {{ e.antes }}</small></td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endif %}
+{% endif %}
+</main>
+</body>
+</html>
